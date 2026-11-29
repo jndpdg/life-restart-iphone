@@ -449,6 +449,8 @@
   .room-sys { margin: 4px 0; font-size: 9.5px; color: var(--muted); text-align: center; }
   .room-quick { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 6px; }
   .room-quick button { padding: 3px 9px; font-size: 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  .room-turn { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 10.5px; color: var(--muted); }
+  .room-turn b { color: var(--brand); }
   .room-input { display: flex; gap: 6px; }
   .room-input input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 12px; }
   .review-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
@@ -39465,7 +39467,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.62.0';
+  const APP_VERSION = '1.63.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -39546,6 +39548,39 @@ function attrCapFor(run) {
       + '<div class="review-age">' + (i + 1) + '</div>'
       + '<div class="review-body"><p><b>' + esc(String(item.score)) + '</b> · ' + esc(item.ending) + '</p>'
       + '<p class="panel-note">' + esc(item.mode) + ' · ' + esc(item.world) + ' · ' + esc(item.name) + ' · ' + esc(String(item.age)) + ' 岁</p></div></div>').join('')
+  }
+
+  function dailyKey() {
+    const d = new Date()
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  }
+
+  function dailyHash(text) {
+    let h = 2166136261
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i)
+      h = Math.imul(h, 16777619)
+    }
+    return h >>> 0
+  }
+
+  function startDaily() {
+    const key = dailyKey()
+    const hash = dailyHash(key)
+    const world = WORLDS[hash % WORLDS.length]
+    const keys = ['looks', 'int', 'body', 'family']
+    const alloc = { looks: 0, int: 0, body: 0, family: 0 }
+    for (let i = 0; i < 15; i += 1) alloc[keys[(hash >>> ((i * 2) % 28)) % 4]] += 1
+    const pool = (world.talents || []).slice()
+    const chosen = []
+    for (let i = 0; i < 5 && pool.length; i += 1) chosen.push(pool.splice((hash >>> ((i * 3) % 28)) % pool.length, 1)[0])
+    state.mode = 'daily'
+    state.draft = newDraft(world.id, null)
+    state.draft.alloc = alloc
+    state.draft.gender = (hash % 2) ? 'male' : 'female'
+    state.draft.choices = chosen
+    state.draft.selectedIds = chosen.map(item => item.id)
+    startLife()
   }
 
   function copyFamilyCard() {
@@ -39967,7 +40002,7 @@ function attrCapFor(run) {
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { roomSystem('这个浏览器不支持麦克风'); render(); return }
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
         room.voiceStream = stream
         room.voice = true
         const pc = roomP2PInit()
@@ -40002,6 +40037,7 @@ function attrCapFor(run) {
             + '<button class="btn btn-ghost btn-small" data-action="room-voice">' + (room.voice ? '关闭语音' : '开启语音') + '</button></div>'
           : '')
         + '<div class="room-log">' + (msgs || '<p class="panel-note">还没有人说话。</p>') + '</div>'
+        + (state.mode === 'coop' ? '<p class="room-turn">现在轮到 <b>' + esc(multiTurnName()) + '</b> · <button class="btn btn-ghost btn-small" data-action="room-nudge">催一下</button></p>' : '')
         + '<div class="room-quick">' + ROOM_QUICK.map(q => '<button data-action="room-quick" data-text="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>'
         + '<div class="room-input"><input id="room-text" maxlength="200" placeholder="说点什么…" autocomplete="off"><button class="btn btn-primary btn-small" data-action="room-send">发送</button></div>'
         + '</section></div>'
@@ -40186,6 +40222,7 @@ function attrCapFor(run) {
       + '<button data-action="set-game-mode" data-game-mode="solo" data-active="' + ((state.mode || 'solo') === 'solo' ? 'true' : 'false') + '"><b>单机版</b><span>一个人，慢慢过完一生</span></button>'
       + '<button data-action="set-game-mode" data-game-mode="coop" data-active="' + (state.mode === 'coop' ? 'true' : 'false') + '"><b>联机 · 接力</b><span>2–4 人轮流替同一个人做选择</span></button>'
       + '<button data-action="set-game-mode" data-game-mode="duel" data-active="' + (state.mode === 'duel' ? 'true' : 'false') + '"><b>联机 · 挑战</b><span>同起点，比谁走得更远</span></button>'
+      + '<button data-action="start-daily" data-active="false"><b>每日挑战</b><span>' + esc(dailyKey()) + (state.record.daily && state.record.daily.key === dailyKey() ? ' · 已拿 ' + state.record.daily.best + ' 分' : '') + '</span></button>'
       + '</div>'
       + (state.mode === 'coop'
         ? '<div class="coop-count"><span>人数</span>'
@@ -40201,7 +40238,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.62.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.63.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -41474,6 +41511,10 @@ function aiPortraitFor(run) {
     state.record = withModeRecord(state.record, mode, nextBucket);
     dynastyAppend(run, state.record);
     leaderboardAdd(run);
+    if (run.flags && run.flags.daily) {
+      const best = Math.max((state.record.daily && state.record.daily.key === run.flags.daily) ? state.record.daily.best : 0, run.ending.score || 0)
+      state.record.daily = { key: run.flags.daily, best }
+    }
     writeRecord(state.record);
     run._recorded = true;
   }
@@ -41546,6 +41587,7 @@ function aiPortraitFor(run) {
     const legacy = state.legacy;
     state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
     state.run.playMode = mode;
+    if (state.mode === 'daily') state.run.flags.daily = dailyKey();
     if (state.mode === 'coop') { multiStartPlayers(state.coopCount || 2); state.run.flags.coop = true; state.run.flags.coopCap = 40 }
     {
       const bonus = eraAtBirthBonus(state.run)
@@ -41786,6 +41828,8 @@ function aiPortraitFor(run) {
     case 'room-copy-code': copyText((roomState().offerCode || roomState().answerCode || ''), '连接码已复制'); break;
     case 'room-use-code': { const el = document.getElementById('room-code'); const code = el ? el.value : ''; const r = roomState(); if (r.offerCode && !r.answerCode) roomAcceptAnswer(code); else roomAcceptOffer(code); break; }
     case 'room-voice': roomToggleVoice(); break;
+    case 'start-daily': startDaily(); break;
+    case 'room-nudge': roomSend('轮到你了，快选～'); if (typeof showToast === 'function') showToast('已催促 ' + multiTurnName()); break;
     case 'save-card': downloadFamilyCard(); break;
     case 'set-game-mode': state.mode = target.dataset.gameMode || 'solo'; if (state.mode === 'coop' && !state.coopCount) state.coopCount = 2; render(); break;
     case 'set-coop-count': state.coopCount = Number(target.dataset.count) || 2; render(); break;
