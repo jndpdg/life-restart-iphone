@@ -38394,6 +38394,19 @@ function attrCapFor(run) {
       const avg = relAvg(run)
       if (avg > 75) run.mood = clamp(run.mood + 1, 0, 100)
       if (avg < 30) run.mood = clamp(run.mood - 1, 0, 100)
+      const close = rels.find(rel => rel.aff >= 85 && !run.flags['relGift_' + rel.id])
+      if (close && !run.flags.relGiftDone) {
+        run.flags['relGift_' + close.id] = true
+        run.flags.relGiftDone = true
+        pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【关系 · ' + close.name + '】' + close.name + '把一件压了很多年的事托付给你，说只信你。', effects: { mood: 5, wealth: 12 } })
+        applyEffects(run, { mood: 5, wealth: 12 })
+      }
+      const broken = rels.find(rel => rel.aff <= 15 && !run.flags['relBroken_' + rel.id])
+      if (broken) {
+        run.flags['relBroken_' + broken.id] = true
+        pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【关系 · ' + broken.name + '】你和' + broken.name + '之间那根线，算是断了。', effects: { mood: -6 } })
+        applyEffects(run, { mood: -6 })
+      }
       // 阈值提醒（每次只写一次）
       rels.forEach(rel => {
         const flag = 'relWarn_' + rel.id
@@ -38610,6 +38623,11 @@ function attrCapFor(run) {
       const who = echo.person || '一个故人'
       pushEntry(run, { kind: 'event', age: run.age, tone: echo.tone === 'good' ? 'good' : echo.tone === 'bad' ? 'bad' : 'strange', text: '【余波 · ' + who + '】' + text, effects })
       applyEffects(run, effects)
+      const rels = relEnsure(run)
+      const tie = rels.find(rel => rel.name === echo.person)
+      if (tie) {
+        tie.aff = clamp(tie.aff + (echo.tone === 'good' ? 6 : echo.tone === 'bad' ? -6 : 2), 0, 100)
+      }
       return true
     }
 
@@ -38639,6 +38657,7 @@ function attrCapFor(run) {
         ms && ms.jobName ? '职业：' + ms.jobName + (ms.degree ? ' · ' + ms.degree : '') : '',
         run && run.ending && run.ending.epitaph ? '墓志铭：' + run.ending.epitaph : '',
         '家族共 ' + (d.members.length || 1) + ' 代',
+        (metaEnsure().perks.title ? '称号 · 世家' : ''),
       ].filter(Boolean)
       return lines.join('\n')
     }
@@ -39622,7 +39641,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.64.0';
+  const APP_VERSION = '1.65.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40206,6 +40225,7 @@ function attrCapFor(run) {
       { id: 'luck', name: '运气 +1', desc: '每局开局运气 +1', cost: 4, max: 3 },
       { id: 'wealth', name: '家底 +10', desc: '每局开局财富 +10', cost: 6, max: 3 },
       { id: 'reroll', name: '刷新 +1', desc: '准备页多一次刷新', cost: 5, max: 2 },
+      { id: 'title', name: '世家称号', desc: '家族卡与结算页显示「世家」，纯内容解锁', cost: 8, max: 1 },
     ]
 
     function metaEnsure() {
@@ -40227,8 +40247,9 @@ function attrCapFor(run) {
       if (!perk) return
       const level = meta.perks[id] || 0
       if (level >= perk.max) { if (typeof showToast === 'function') showToast('已经买满了'); return }
-      if (meta.points < perk.cost) { if (typeof showToast === 'function') showToast('传承点不够'); return }
-      meta.points -= perk.cost
+      const price = perk.cost * (level + 1)
+      if (meta.points < price) { if (typeof showToast === 'function') showToast('传承点不够'); return }
+      meta.points -= price
       meta.perks[id] = level + 1
       writeRecord(state.record)
       if (typeof showToast === 'function') showToast(perk.name + ' 已升级')
@@ -40239,9 +40260,10 @@ function attrCapFor(run) {
       const meta = metaEnsure()
       const rows = META_PERKS.map(perk => {
         const level = meta.perks[perk.id] || 0
+        const price = perk.cost * (level + 1)
         return '<div class="review-row"><div class="review-age">' + level + '/' + perk.max + '</div>'
           + '<div class="review-body"><p><b>' + esc(perk.name) + '</b> · ' + esc(perk.desc) + '</p>'
-          + '<p class="panel-note">' + perk.cost + ' 点 · <button class="btn btn-ghost btn-small" data-action="meta-buy" data-id="' + perk.id + '">升级</button></p></div></div>'
+          + '<p class="panel-note">' + price + ' 点 · <button class="btn btn-ghost btn-small" data-action="meta-buy" data-id="' + perk.id + '">升级</button></p></div></div>'
       }).join('')
       return '<p class="panel-note">传承点：<b>' + meta.points + '</b>（每局结束自动获得，最高 5 点/局）</p>' + rows
     }
@@ -40466,7 +40488,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.64.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.65.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -41475,6 +41497,7 @@ function aiPortraitFor(run) {
       + '<div class="grade-line"><span class="grade-badge" data-grade="' + esc(grade.grade) + '">' + esc(grade.grade) + '</span><strong>' + esc(grade.label) + '</strong><span class="grade-cause">终局：' + esc(run.cause) + '</span></div>'
       + '<div class="ending-stats">' + stats + '</div>'
       + (state.mode === 'coop' ? multiSummaryHtml() : '')
+      + (metaEnsure().perks.title ? '<p class="panel-note">世家称号 · 第 ' + ((state.record.dynasty && state.record.dynasty.gen) || 1) + ' 代</p>' : '')
       + (state.challenge ? '<div class="challenge-card"><span class="modal-kicker">CHALLENGE RESULT</span><p>' + esc(state.challenge.n || '对手') + ' 同起点拿了 <b>' + (state.challenge.s || 0) + '</b> 分，你 <b>' + (ending.score || 0) + '</b> 分 —— ' + ((ending.score || 0) >= (state.challenge.s || 0) ? '<b>你赢了</b>' : '这次差一点') + '。</p></div>' : '')
       + '<div class="ending-ach">' + achievements + '</div>'
       + '<div class="ending-actions">'
@@ -41739,6 +41762,14 @@ function aiPortraitFor(run) {
     };
     state.record = withModeRecord(state.record, mode, nextBucket);
     dynastyAppend(run, state.record);
+    {
+      const rels = (run.flags && run.flags.rels) || []
+      if (rels.length && run.ending) {
+        const avg = rels.reduce((s, r) => s + (r.aff || 0), 0) / rels.length
+        run.ending.score = Math.max(0, (run.ending.score || 0) + Math.round((avg - 50) / 8))
+        run.flags.relBonus = Math.round((avg - 50) / 8)
+      }
+    }
     leaderboardAdd(run);
     metaEarn(run);
     if (run.flags && run.flags.daily) {
