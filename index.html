@@ -446,6 +446,8 @@
   .room-sys { margin: 4px 0; font-size: 9.5px; color: var(--muted); text-align: center; }
   .room-quick { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 6px; }
   .room-quick button { padding: 3px 9px; font-size: 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  .rel-bar { height: 4px; margin-top: 5px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+  .rel-bar span { display: block; height: 100%; background: var(--brand); }
   .room-turn { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 10.5px; color: var(--muted); }
   .room-turn b { color: var(--brand); }
   .room-input { display: flex; gap: 6px; }
@@ -33827,6 +33829,10 @@ function attrCapFor(run) {
         run.pendingChoice = transferChoice
         return run.pendingChoice
       }
+      const chainNode = chainChoice(run)
+      if (chainNode) { run.pendingChoice = pendingFromNode(chainNode); return run.pendingChoice }
+      const relNode = relChoice(run)
+      if (relNode) { run.pendingChoice = pendingFromNode(relNode); return run.pendingChoice }
       const joint = coopJointChoice(run)
       if (joint) { run.pendingChoice = pendingFromNode(joint); return run.pendingChoice }
       const stxNode = nextStellarisNode(run)
@@ -37167,6 +37173,7 @@ function attrCapFor(run) {
       run.age += years
       run.lastYears = years
       echoFire(run)
+      relTick(run)
       run.causeThisYear = null
       const stage = stageForRun(run)
       if (stage !== previousStage) {
@@ -38328,6 +38335,154 @@ function attrCapFor(run) {
     }
     // END MODERN_LOGIC
 
+    // BEGIN REL_CHAIN_LAYER
+    // ── v1.64.0：关系网络 + 事件链（引擎段，不依赖 UI 的 state） ──────────
+    function relEnsure(run) {
+      if (!run.flags.rels) {
+        run.flags.rels = [
+          { id: 'father', name: '父亲', role: '家人', aff: 60 },
+          { id: 'mother', name: '母亲', role: '家人', aff: 65 },
+        ]
+      }
+      return run.flags.rels
+    }
+
+    function relAvg(run) {
+      const rels = (run.flags && run.flags.rels) || []
+      if (!rels.length) return 50
+      return rels.reduce((s, r) => s + (r.aff || 0), 0) / rels.length
+    }
+
+    function relTick(run) {
+      if (!run.flags._chainSeeded && run.age >= 1) {
+        run.flags._chainSeeded = true
+        if (!Array.isArray(run.flags._chains)) run.flags._chains = []
+        const id = Math.random() < 0.5 ? 'promise' : 'debt'
+        run.flags._chains.push({ id, stage: 0, at: run.age + 5 + Math.floor(Math.random() * 12) })
+      }
+      const rels = relEnsure(run)
+      rels.forEach(rel => {
+        const drift = Math.round((Math.random() * 5) - 2) + (run.mood > 70 ? 1 : 0) - (run.mood < 30 ? 1 : 0)
+        rel.aff = clamp((rel.aff || 50) + drift, 0, 100)
+      })
+      if (run.age === 12 && !rels.find(r => r.id === 'friend')) rels.push({ id: 'friend', name: '阿岚', role: '挚友', aff: 55 })
+      if (run.age === 25 && !rels.find(r => r.id === 'partner')) rels.push({ id: 'partner', name: '伴侣', role: '家人', aff: 60 })
+      if ((run.flags.children || 0) > 0 && !rels.find(r => r.id === 'child')) {
+        rels.push({ id: 'child', name: run.flags.heirName || '孩子', role: '孩子', aff: 70 })
+      }
+      const avg = relAvg(run)
+      if (avg > 75) run.mood = clamp(run.mood + 1, 0, 100)
+      if (avg < 30) run.mood = clamp(run.mood - 1, 0, 100)
+      // 阈值提醒（每次只写一次）
+      rels.forEach(rel => {
+        const flag = 'relWarn_' + rel.id
+        if (rel.aff < 25 && !run.flags[flag]) {
+          run.flags[flag] = true
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '你和' + rel.name + '之间已经很久没有好好说过话了。' })
+        }
+      })
+    }
+
+    function relChoice(run) {
+      if (!run || !run.flags) return null
+      if (run.age !== 18 || run.flags.relChoiceDone) return null
+      const rels = relEnsure(run)
+      const target = rels.find(r => r.id === 'mother') || rels[0]
+      run.flags.relChoiceDone = true
+      return {
+        id: 'rel_18',
+        title: '18 岁 · 和' + target.name + '的一次长谈',
+        prompt: '你们坐在客厅里，谁都没先开口。',
+        options: [
+          { id: 'rel_talk', label: '把话说开', desc: '关系 +12，心境 +3', resolve(next) {
+            const rs = relEnsure(next)
+            const t = rs.find(r => r.id === target.id) || rs[0]
+            t.aff = clamp(t.aff + 12, 0, 100)
+            return { tone: 'good', text: '你们聊到很晚。有些话第一次说出口，反而轻了。', effects: { mood: 3 } }
+          } },
+          { id: 'rel_silent', label: '什么也没说', desc: '关系 −6', resolve(next) {
+            const rs = relEnsure(next)
+            const t = rs.find(r => r.id === target.id) || rs[0]
+            t.aff = clamp(t.aff - 6, 0, 100)
+            return { tone: 'bad', text: '话到嘴边，你还是咽了回去。' }
+          } },
+        ],
+      }
+    }
+
+    // ── 事件链：一个选择在 3–10 年后引出下一段，最多三段 ────────────────
+    const CHAIN_DEFS = {
+      promise: {
+        stages: [
+          { title: '一个承诺', prompt: '你答应了一个人一件事，当时没想太多。', options: [
+            { id: 'chain_keep', label: '记在心上', desc: '以后会有回响', effects: { mood: 2 } },
+            { id: 'chain_forget', label: '先放一放', desc: '也许就忘了', effects: { mood: -1 } },
+          ] },
+          { title: '三年后的旧事', prompt: '那个人又提起了当年的事。', options: [
+            { id: 'chain_again', label: '这次认真办', desc: '把事办成', effects: { wealth: 15, mood: 4 } },
+            { id: 'chain_again2', label: '还是推掉', desc: '省事', effects: { mood: -3 } },
+          ] },
+          { title: '尘埃落定', prompt: '很多年过去，这件事终于有了结果。', options: [
+            { id: 'chain_end', label: '收下结果', desc: '到此为止', effects: { mood: 5, int: 1 } },
+          ] },
+        ],
+      },
+      debt: {
+        stages: [
+          { title: '一笔借款', prompt: '有人向你开口借钱，数目不大不小。', options: [
+            { id: 'chain_lend', label: '借', desc: '也许收得回', effects: { wealth: -20, mood: 2 } },
+            { id: 'chain_refuse', label: '不借', desc: '保住钱', effects: { mood: -2 } },
+          ] },
+          { title: '还钱的人', prompt: '借钱的人出现了，手里拎着东西。', options: [
+            { id: 'chain_back', label: '收下还款', desc: '钱回来了', effects: { wealth: 25 } },
+            { id: 'chain_gift', label: '只收礼物', desc: '留个人情', effects: { mood: 4 } },
+          ] },
+          { title: '多年以后', prompt: '你才知道，当年那笔钱救了一个家。', options: [
+            { id: 'chain_thanks', label: '接受道谢', desc: '心里暖了一下', effects: { mood: 6 } },
+          ] },
+        ],
+      },
+    }
+
+    function chainEnsure(run) {
+      if (!Array.isArray(run.flags._chains)) run.flags._chains = []
+      if (!run.flags._chainSeeded) run.flags._chainSeeded = true
+      return run.flags._chains
+    }
+
+    function chainChoice(run) {
+      const chains = chainEnsure(run)
+      const due = chains.find(item => item.at <= run.age)
+      if (!due) return null
+      const def = CHAIN_DEFS[due.id]
+      if (!def || !def.stages[due.stage]) { run.flags._chains = chains.filter(x => x !== due); return null }
+      const stage = def.stages[due.stage]
+      const node = {
+        id: 'chain_' + due.id + '_' + due.stage,
+        title: stage.title,
+        prompt: stage.prompt,
+        options: stage.options.map(opt => ({
+          id: opt.id,
+          label: opt.label,
+          desc: opt.desc,
+          resolve(next) {
+            const list = next.flags._chains || []
+            const idx = list.findIndex(x => x.id === due.id)
+            const nextStage = due.stage + 1
+            if (def.stages[nextStage]) {
+              if (idx >= 0) list[idx] = { id: due.id, stage: nextStage, at: next.age + 4 + Math.floor(Math.random() * 6) }
+            } else if (idx >= 0) {
+              list.splice(idx, 1)
+            }
+            next.flags._chains = list
+            return { tone: 'normal', text: opt.label + '。这件事往前走了一步。', effects: opt.effects }
+          },
+        })),
+      }
+      return node
+    }
+    // END REL_CHAIN_LAYER
+
     // BEGIN DYNASTY_LAYER
     // ── v1.59.0：家族编年史 / 事件余波 / 舒适节奏 / 极简数值 / 家族卡 / 年代趋势 ──
     const DYNASTY_ERAS = [
@@ -39446,7 +39601,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.63.0';
+  const APP_VERSION = '1.64.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40023,6 +40178,75 @@ function attrCapFor(run) {
     }
     // END ROOM_LAYER
 
+    // BEGIN META_REL_UI
+    // ── v1.64.0：传承点（跨局元进度）+ 关系面板 ─────────────────────────
+    const META_PERKS = [
+      { id: 'alloc', name: '天资 +1', desc: '每局开局多 1 点属性', cost: 3, max: 3 },
+      { id: 'luck', name: '运气 +1', desc: '每局开局运气 +1', cost: 4, max: 3 },
+      { id: 'wealth', name: '家底 +10', desc: '每局开局财富 +10', cost: 6, max: 3 },
+      { id: 'reroll', name: '刷新 +1', desc: '准备页多一次刷新', cost: 5, max: 2 },
+    ]
+
+    function metaEnsure() {
+      if (!state.record.meta) state.record.meta = { points: 0, perks: { alloc: 0, luck: 0, wealth: 0, reroll: 0 } }
+      if (!state.record.meta.perks) state.record.meta.perks = { alloc: 0, luck: 0, wealth: 0, reroll: 0 }
+      return state.record.meta
+    }
+
+    function metaEarn(run) {
+      const meta = metaEnsure()
+      const pts = Math.min(5, 1 + Math.floor((run.ending ? run.ending.score : 0) / 60))
+      meta.points += pts
+      return pts
+    }
+
+    function metaBuy(id) {
+      const meta = metaEnsure()
+      const perk = META_PERKS.find(item => item.id === id)
+      if (!perk) return
+      const level = meta.perks[id] || 0
+      if (level >= perk.max) { if (typeof showToast === 'function') showToast('已经买满了'); return }
+      if (meta.points < perk.cost) { if (typeof showToast === 'function') showToast('传承点不够'); return }
+      meta.points -= perk.cost
+      meta.perks[id] = level + 1
+      writeRecord(state.record)
+      if (typeof showToast === 'function') showToast(perk.name + ' 已升级')
+      render()
+    }
+
+    function metaHtml() {
+      const meta = metaEnsure()
+      const rows = META_PERKS.map(perk => {
+        const level = meta.perks[perk.id] || 0
+        return '<div class="review-row"><div class="review-age">' + level + '/' + perk.max + '</div>'
+          + '<div class="review-body"><p><b>' + esc(perk.name) + '</b> · ' + esc(perk.desc) + '</p>'
+          + '<p class="panel-note">' + perk.cost + ' 点 · <button class="btn btn-ghost btn-small" data-action="meta-buy" data-id="' + perk.id + '">升级</button></p></div></div>'
+      }).join('')
+      return '<p class="panel-note">传承点：<b>' + meta.points + '</b>（每局结束自动获得，最高 5 点/局）</p>' + rows
+    }
+
+    function metaApply(run) {
+      const meta = metaEnsure()
+      const perks = meta.perks
+      for (let i = 0; i < (perks.alloc || 0); i += 1) {
+        const key = ['int', 'body', 'looks', 'family'][i % 4]
+        run.attrs[key] = (run.attrs[key] || 0) + 1
+      }
+      if (perks.luck) run.luck = (run.luck || 0) + perks.luck
+      if (perks.wealth) run.wealth = (run.wealth || 0) + 10 * perks.wealth
+      if (perks.reroll) state.draft.refresh = (state.draft.refresh || 0) + perks.reroll
+    }
+
+    function relsHtml() {
+      const run = state.run
+      if (!run || !run.flags) return '<p class="panel-note">还没有开始这一世。</p>'
+      const rels = relEnsure(run)
+      return rels.map(rel => '<div class="review-row"><div class="review-age">' + esc(rel.role) + '</div>'
+        + '<div class="review-body"><p><b>' + esc(rel.name) + '</b> · ' + Math.round(rel.aff) + ' / 100</p>'
+        + '<div class="rel-bar"><span style="width:' + Math.round(rel.aff) + '%"></span></div></div></div>').join('')
+    }
+    // END META_REL_UI
+
   function render() {
     const entering = state.__lastView !== state.view;
     state.__lastView = state.view;
@@ -40154,8 +40378,8 @@ function attrCapFor(run) {
     const panel = state.homePanel;
     if (!panel) return '';
     const bucket = modeRecord(state.record, state.playMode);
-    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜' };
-    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING' };
+    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系' };
+    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS' };
     let body = '';
     if (panel === 'ach') body = achievementsPanelHtml(bucket);
     else if (panel === 'endings') body = endingGalleryHtml(bucket);
@@ -40163,6 +40387,8 @@ function attrCapFor(run) {
     else if (panel === 'save') body = settingsPanelHtml();
     else if (panel === 'dynasty') body = dynastyHtml(state.record);
     else if (panel === 'rank') body = leaderboardHtml();
+    else if (panel === 'meta') body = metaHtml();
+    else if (panel === 'rels') body = relsHtml();
     return '<div class="modal home-modal" role="dialog" aria-modal="true" aria-label="' + titles[panel] + '">'
       + '<section class="home-sheet">'
       + '<div class="home-sheet-head"><div><span class="modal-kicker">' + kicks[panel] + '</span><h2>' + titles[panel] + '</h2></div>'
@@ -40183,6 +40409,8 @@ function attrCapFor(run) {
       ['replay', '回放', hasReplay ? (bucket.replay.age || 0) + ' 岁' : '还没有'],
       ['dynasty', '家族编年史', (state.record.dynasty && state.record.dynasty.gen ? '第 ' + state.record.dynasty.gen + ' 代' : '还没有')],
       ['rank', '本机排行榜', (state.record.leaderboard && state.record.leaderboard.length ? '最高 ' + state.record.leaderboard[0].score + ' 分' : '还没有')],
+      ['meta', '传承', (state.record.meta ? state.record.meta.points + ' 点' : '0 点')],
+      ['rels', '关系', '这一世的人际'],
       ['save', '设置与存档', state.playMode === 'text' ? '纯文本' : '互动'],
     ];
     return '<div class="home-menu">' + items.map(item =>
@@ -40217,7 +40445,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.63.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.64.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -41259,7 +41487,8 @@ function aiPortraitFor(run) {
     return '<div class="screen game' + (death ? ' no-advance' : '') + '">'
       + '<header class="game-head"><div class="game-head-row">'
       + '<div class="game-head-left"><span class="topbar-brand" data-world="' + esc(run.worldId) + '">' + esc(world.name.slice(0, 1)) + '</span><div class="game-head-title"><b>' + esc(world.name) + '</b><span>' + esc(stage.label) + ' · RUN ' + String(run.no).padStart(2, '0') + '</span></div>' + (run.legacy ? '<span class="mode-chip">继承</span>' : '') + '</div>'
-      + '<div class="topbar-actions"><button class="icon-btn" data-action="open-room" aria-label="房间">房间</button>'
+      + '<div class="topbar-actions"><button class="icon-btn" data-action="home-panel" data-panel="rels" aria-label="关系">关系</button>'
+      + '<button class="icon-btn" data-action="open-room" aria-label="房间">房间</button>'
       + '<button class="icon-btn" data-action="review" aria-label="人生回望">回望</button>' + musicControls() + '<button class="icon-btn" data-action="home" aria-label="返回开始界面">⌂</button></div>'
       + '</div>'
       + statsHtml(run)
@@ -41490,6 +41719,7 @@ function aiPortraitFor(run) {
     state.record = withModeRecord(state.record, mode, nextBucket);
     dynastyAppend(run, state.record);
     leaderboardAdd(run);
+    metaEarn(run);
     if (run.flags && run.flags.daily) {
       const best = Math.max((state.record.daily && state.record.daily.key === run.flags.daily) ? state.record.daily.best : 0, run.ending.score || 0)
       state.record.daily = { key: run.flags.daily, best }
@@ -41567,6 +41797,7 @@ function aiPortraitFor(run) {
     state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
     state.run.playMode = mode;
     if (state.mode === 'daily') state.run.flags.daily = dailyKey();
+    metaApply(state.run)
     if (state.mode === 'coop') { multiStartPlayers(state.coopCount || 2); state.run.flags.coop = true; state.run.flags.coopCap = 40 }
     {
       const bonus = eraAtBirthBonus(state.run)
@@ -41808,6 +42039,7 @@ function aiPortraitFor(run) {
     case 'room-use-code': { const el = document.getElementById('room-code'); const code = el ? el.value : ''; const r = roomState(); if (r.offerCode && !r.answerCode) roomAcceptAnswer(code); else roomAcceptOffer(code); break; }
     case 'room-voice': roomToggleVoice(); break;
     case 'start-daily': startDaily(); break;
+    case 'meta-buy': metaBuy(target.dataset.id); break;
     case 'room-nudge': roomSend('轮到你了，快选～'); if (typeof showToast === 'function') showToast('已催促 ' + multiTurnName()); break;
     case 'save-card': downloadFamilyCard(); break;
     case 'set-game-mode': state.mode = target.dataset.gameMode || 'solo'; if (state.mode === 'coop' && !state.coopCount) state.coopCount = 2; render(); break;
