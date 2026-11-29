@@ -435,6 +435,22 @@
   .challenge-card { width: min(560px, calc(100vw - 22px)); margin: 0 auto 10px; padding: 10px 12px; border: 1px solid var(--brand); border-radius: 12px; }
   .challenge-card p { margin: 4px 0 0; font-size: 11px; }
   .challenge-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .room-modal .home-sheet { max-height: 88vh; }
+  .room-mode { display: flex; gap: 6px; margin: 6px 0 8px; }
+  .room-mode button { flex: 1; padding: 6px; font-size: 10.5px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  .room-mode button[data-active="true"] { border-color: var(--brand); color: var(--brand); }
+  .room-code { min-height: 64px; font-size: 9px; }
+  .room-log { margin-top: 8px; max-height: 220px; overflow-y: auto; padding-right: 4px; }
+  .room-msg { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 12px; }
+  .room-msg b { font-size: 10px; color: var(--brand); flex: 0 0 auto; }
+  .room-msg span { color: var(--ink); word-break: break-word; }
+  .room-msg[data-mine="true"] { flex-direction: row-reverse; }
+  .room-msg[data-mine="true"] b { color: var(--muted); }
+  .room-sys { margin: 4px 0; font-size: 9.5px; color: var(--muted); text-align: center; }
+  .room-quick { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0 6px; }
+  .room-quick button { padding: 3px 9px; font-size: 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  .room-input { display: flex; gap: 6px; }
+  .room-input input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--ink); font-size: 12px; }
   .review-row { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
 .home-sheet { width: min(560px, calc(100vw - 22px)); max-height: 86vh; overflow-y: auto; padding: 16px 16px 22px; border-radius: 20px; background: var(--panel); border: 1px solid var(--line); }
     .home-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
@@ -39449,7 +39465,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.61.0';
+  const APP_VERSION = '1.62.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -39782,6 +39798,216 @@ function attrCapFor(run) {
     copyText(challengeUrl(state.run), '挑战链接已复制，发给朋友吧')
   }
 
+    // BEGIN ROOM_LAYER
+    // ── v1.62.0：房间里聊天（本地同浏览器 + WebRTC 直连，语音可选） ──────────
+    const ROOM_CHANNEL = 'life-restart-room-v1'
+    const ROOM_QUICK = ['继续', '等一下', '这把稳了', '我来选', '哈哈哈', '别浪']
+    const ROOM_STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }]
+
+    function roomState() {
+      if (!state.room) {
+        state.room = { open: false, mode: 'local', messages: [], connected: false, peerName: '队友', voice: false, muted: false }
+      }
+      if (!Array.isArray(state.room.messages)) state.room.messages = []
+      return state.room
+    }
+
+    function roomAppend(msg) {
+      const room = roomState()
+      room.messages.push({ at: Date.now(), ...msg })
+      if (room.messages.length > 200) room.messages = room.messages.slice(-200)
+      if (room.open) render()
+      else room.unread = (room.unread || 0) + 1
+    }
+
+    function roomSystem(text) {
+      roomAppend({ kind: 'system', text })
+    }
+
+    // 本地房间：同一个浏览器的多个标签页（BroadcastChannel，零服务器）
+    function roomJoinLocal() {
+      const room = roomState()
+      room.mode = 'local'
+      room.connected = true
+      if (!room.ch && typeof BroadcastChannel !== 'undefined') {
+        room.ch = new BroadcastChannel(ROOM_CHANNEL)
+        room.ch.onmessage = ev => {
+          const data = ev.data || {}
+          if (data.kind === 'text') roomAppend({ kind: 'text', from: data.from || '队友', text: String(data.text || '').slice(0, 200), mine: false })
+          else if (data.kind === 'join') roomSystem((data.from || '有人') + ' 进入了房间')
+          else if (data.kind === 'leave') roomSystem((data.from || '有人') + ' 离开了房间')
+          else if (data.kind === 'pick') roomSystem((data.from || '队友') + ' 选了「' + (data.label || '') + '」')
+        }
+      }
+      roomSystem('你进入了本地房间（同一浏览器的其它标签页也能收到）')
+      try { room.ch && room.ch.postMessage({ kind: 'join', from: '你' }) } catch (err) {}
+    }
+
+    function roomLeave() {
+      const room = roomState()
+      try { room.ch && room.ch.postMessage({ kind: 'leave', from: '你' }) } catch (err) {}
+      try { room.ch && room.ch.close() } catch (err) {}
+      try { room.pc && room.pc.close() } catch (err) {}
+      try { room.voiceStream && room.voiceStream.getTracks().forEach(t => t.stop()) } catch (err) {}
+      state.room = { open: false, mode: 'local', messages: room.messages || [], connected: false, peerName: '队友', voice: false, muted: false }
+    }
+
+    function roomSend(text) {
+      const room = roomState()
+      const msg = String(text || '').trim().slice(0, 200)
+      if (!msg) return
+      roomAppend({ kind: 'text', from: '你', text: msg, mine: true })
+      if (room.mode === 'local') {
+        try { room.ch && room.ch.postMessage({ kind: 'text', from: '你', text: msg }) } catch (err) {}
+      } else if (room.dc && room.dc.readyState === 'open') {
+        try { room.dc.send(JSON.stringify({ kind: 'text', from: room.myName || '你', text: msg })) } catch (err) {}
+      }
+      render()
+    }
+
+    function roomBroadcastPick(label) {
+      const room = roomState()
+      if (!room.open && !room.connected) return
+      if (room.mode === 'local') { try { room.ch && room.ch.postMessage({ kind: 'pick', from: '你', label }) } catch (err) {} }
+      else if (room.dc && room.dc.readyState === 'open') { try { room.dc.send(JSON.stringify({ kind: 'pick', from: room.myName || '你', label })) } catch (err) {} }
+    }
+
+    // WebRTC 直连：手动信令（复制粘贴），不需要服务器
+    function roomP2PInit() {
+      const room = roomState()
+      if (room.pc) return room.pc
+      const pc = new RTCPeerConnection({ iceServers: ROOM_STUN })
+      room.pc = pc
+      pc.ondatachannel = ev => roomBindChannel(ev.channel)
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') { room.connected = true; roomSystem('已连上队友，可以聊天了'); render() }
+        if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') { room.connected = false; roomSystem('连接断开了'); render() }
+      }
+      pc.ontrack = ev => {
+        roomSystem('收到了对方的语音')
+        try {
+          let audio = document.getElementById('room-audio')
+          if (!audio) { audio = document.createElement('audio'); audio.id = 'room-audio'; audio.autoplay = true; document.body.appendChild(audio) }
+          audio.srcObject = ev.streams[0]
+        } catch (err) {}
+      }
+      return pc
+    }
+
+    function roomBindChannel(ch) {
+      const room = roomState()
+      room.dc = ch
+      ch.onopen = () => { room.connected = true; roomSystem('直连成功，可以聊天了'); render() }
+      ch.onmessage = ev => {
+        let data = null
+        try { data = JSON.parse(ev.data) } catch (err) { data = { kind: 'text', text: String(ev.data) } }
+        if (data.kind === 'text') roomAppend({ kind: 'text', from: data.from || '队友', text: String(data.text || '').slice(0, 200), mine: false })
+        else if (data.kind === 'pick') roomSystem((data.from || '队友') + ' 选了「' + (data.label || '') + '」')
+        else if (data.kind === 'hello') { room.peerName = data.name || '队友'; roomSystem(room.peerName + ' 进来了'); }
+      }
+    }
+
+    async function roomHost() {
+      const room = roomState()
+      room.mode = 'p2p'
+      const pc = roomP2PInit()
+      const ch = pc.createDataChannel('chat')
+      roomBindChannel(ch)
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      await new Promise(resolve => {
+        if (pc.iceGatheringState === 'complete') return resolve()
+        const timer = setTimeout(resolve, 4000)
+        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve() } }
+      })
+      room.offerCode = btoa(JSON.stringify(pc.localDescription))
+      roomSystem('邀请码已生成：复制给对方，对方回一个应答码再贴回来')
+      render()
+    }
+
+    async function roomAcceptOffer(code) {
+      const room = roomState()
+      room.mode = 'p2p'
+      const pc = roomP2PInit()
+      const desc = JSON.parse(atob(String(code || '').trim()))
+      await pc.setRemoteDescription(desc)
+      const answer = await pc.createAnswer()
+      await pc.setLocalDescription(answer)
+      await new Promise(resolve => {
+        if (pc.iceGatheringState === 'complete') return resolve()
+        const timer = setTimeout(resolve, 4000)
+        pc.onicegatheringstatechange = () => { if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve() } }
+      })
+      room.answerCode = btoa(JSON.stringify(pc.localDescription))
+      roomSystem('应答码已生成：复制给房主')
+      render()
+    }
+
+    async function roomAcceptAnswer(code) {
+      const room = roomState()
+      try {
+        const desc = JSON.parse(atob(String(code || '').trim()))
+        await room.pc.setRemoteDescription(desc)
+        roomSystem('应答已接收，正在连接…')
+      } catch (err) {
+        roomSystem('应答码无效')
+      }
+      render()
+    }
+
+    async function roomToggleVoice() {
+      const room = roomState()
+      if (room.voice) {
+        try { room.voiceStream && room.voiceStream.getTracks().forEach(t => t.stop()) } catch (err) {}
+        room.voiceStream = null
+        room.voice = false
+        roomSystem('已关闭语音')
+        render()
+        return
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { roomSystem('这个浏览器不支持麦克风'); render(); return }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+        room.voiceStream = stream
+        room.voice = true
+        const pc = roomP2PInit()
+        stream.getTracks().forEach(track => pc.addTrack(track, stream))
+        roomSystem('语音已开启（需要对方也开启）')
+      } catch (err) {
+        roomSystem('麦克风没有开权限')
+      }
+      render()
+    }
+
+    function roomHtml() {
+      const room = roomState()
+      const msgs = room.messages.map(m => {
+        if (m.kind === 'system') return '<p class="room-sys">' + esc(m.text) + '</p>'
+        return '<div class="room-msg" data-mine="' + (m.mine ? 'true' : 'false') + '"><b>' + esc(m.from || '队友') + '</b><span>' + esc(m.text) + '</span></div>'
+      }).join('')
+      const p2p = room.mode === 'p2p'
+      const code = room.offerCode || room.answerCode || ''
+      return '<div class="modal home-modal room-modal" role="dialog" aria-modal="true" aria-label="房间">'
+        + '<section class="home-sheet">'
+        + '<div class="home-sheet-head"><div><span class="modal-kicker">ROOM</span><h2>房间</h2>'
+        + '<p class="panel-note">' + (p2p ? (room.connected ? '已直连' : '等待连接') : '本地房间 · 同一浏览器多标签') + '</p></div>'
+        + '<button class="btn btn-ghost btn-small" data-action="close-room">关闭</button></div>'
+        + '<div class="room-mode"><button data-action="room-local" data-active="' + (!p2p ? 'true' : 'false') + '">本地房间</button>'
+        + '<button data-action="room-host" data-active="' + (p2p ? 'true' : 'false') + '">创建直连</button>'
+        + '<button data-action="room-guest">加入直连</button></div>'
+        + (p2p
+          ? '<textarea class="save-box room-code" id="room-code" spellcheck="false" placeholder="把邀请码/应答码粘在这里">' + esc(code) + '</textarea>'
+            + '<div class="save-actions"><button class="btn btn-ghost btn-small" data-action="room-copy-code">复制我的码</button>'
+            + '<button class="btn btn-ghost btn-small" data-action="room-use-code">用这段码连接</button>'
+            + '<button class="btn btn-ghost btn-small" data-action="room-voice">' + (room.voice ? '关闭语音' : '开启语音') + '</button></div>'
+          : '')
+        + '<div class="room-log">' + (msgs || '<p class="panel-note">还没有人说话。</p>') + '</div>'
+        + '<div class="room-quick">' + ROOM_QUICK.map(q => '<button data-action="room-quick" data-text="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div>'
+        + '<div class="room-input"><input id="room-text" maxlength="200" placeholder="说点什么…" autocomplete="off"><button class="btn btn-primary btn-small" data-action="room-send">发送</button></div>'
+        + '</section></div>'
+    }
+    // END ROOM_LAYER
+
   function render() {
     const entering = state.__lastView !== state.view;
     state.__lastView = state.view;
@@ -39795,12 +40021,13 @@ function attrCapFor(run) {
     else if (state.showKits) overlay = kitsHtml()
     else if (state.showTracks) overlay = tracksHtml()
     else if (state.replay) overlay = replayHtml()
+    else if (state.room && state.room.open) overlay = roomHtml()
     else if (state.reviewOpen) overlay = reviewHtml()
     else if (state.run && state.run.pendingScene) overlay = sceneHtml()
     else if (state.run && state.run.pendingChoice) overlay = choiceHtml()
     app.innerHTML = (entering ? html.replace('<div class="screen', '<div data-enter="1" class="screen') : html) + overlay
     document.body.classList.toggle('minimal-metrics', minimalOn())
-    document.body.classList.toggle('modal-open', Boolean(state.reviewOpen || state.homePanel || state.showKits || state.showTracks || state.replay || (state.run && (state.run.pendingScene || state.run.pendingChoice))))
+    document.body.classList.toggle('modal-open', Boolean((state.room && state.room.open) || state.reviewOpen || state.homePanel || state.showKits || state.showTracks || state.replay || (state.run && (state.run.pendingScene || state.run.pendingChoice))))
     updateMusicMood(state.run)
     scrollAfterRender();
   }
@@ -39974,7 +40201,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.61.0 · 2026-11-28</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.62.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -41016,7 +41243,8 @@ function aiPortraitFor(run) {
     return '<div class="screen game' + (death ? ' no-advance' : '') + '">'
       + '<header class="game-head"><div class="game-head-row">'
       + '<div class="game-head-left"><span class="topbar-brand" data-world="' + esc(run.worldId) + '">' + esc(world.name.slice(0, 1)) + '</span><div class="game-head-title"><b>' + esc(world.name) + '</b><span>' + esc(stage.label) + ' · RUN ' + String(run.no).padStart(2, '0') + '</span></div>' + (run.legacy ? '<span class="mode-chip">继承</span>' : '') + '</div>'
-      + '<div class="topbar-actions"><button class="icon-btn" data-action="review" aria-label="人生回望">回望</button>' + musicControls() + '<button class="icon-btn" data-action="home" aria-label="返回开始界面">⌂</button></div>'
+      + '<div class="topbar-actions"><button class="icon-btn" data-action="open-room" aria-label="房间">房间</button>'
+      + '<button class="icon-btn" data-action="review" aria-label="人生回望">回望</button>' + musicControls() + '<button class="icon-btn" data-action="home" aria-label="返回开始界面">⌂</button></div>'
       + '</div>'
       + statsHtml(run)
       + '<div class="age-line"><b>' + run.age + '</b><span>岁 · ' + esc(stage.label) + '</span></div>'
@@ -41191,6 +41419,8 @@ function aiPortraitFor(run) {
   function chooseOption(optionId) {
     if (!state.run || !state.run.pendingChoice) return;
     stopAuto();
+    const pickedLabel = ((state.run.pendingChoice.options || []).find(o => o.id === optionId) || {}).label || '';
+    if (pickedLabel) roomBroadcastPick(pickedLabel);
     const currentName = state.mode === 'coop' ? multiTurnName() : '';
     if (state.mode === 'coop' && state.run.pendingChoice.id === 'coop_joint') {
       if (!state.jointPick) {
@@ -41546,6 +41776,16 @@ function aiPortraitFor(run) {
     case 'set-cozy': try { window.localStorage.setItem('dsh.life-restart.cozy', cozyOn() ? '0' : '1') } catch {} render(); break;
     case 'set-minimal': try { window.localStorage.setItem('dsh.life-restart.minimal', minimalOn() ? '0' : '1') } catch {} render(); break;
     case 'copy-card': copyFamilyCard(); break;
+    case 'open-room': { const r = roomState(); r.open = true; r.unread = 0; if (!r.connected) roomJoinLocal(); render(); break; }
+    case 'close-room': { const r = roomState(); r.open = false; render(); break; }
+    case 'room-local': roomJoinLocal(); render(); break;
+    case 'room-host': roomHost(); break;
+    case 'room-guest': { const r = roomState(); r.mode = 'p2p'; roomSystem('把对方的邀请码粘到下面的框里，点「用这段码连接」'); render(); break; }
+    case 'room-send': { const el = document.getElementById('room-text'); roomSend(el ? el.value : ''); if (el) el.value = ''; break; }
+    case 'room-quick': roomSend(target.dataset.text || ''); break;
+    case 'room-copy-code': copyText((roomState().offerCode || roomState().answerCode || ''), '连接码已复制'); break;
+    case 'room-use-code': { const el = document.getElementById('room-code'); const code = el ? el.value : ''; const r = roomState(); if (r.offerCode && !r.answerCode) roomAcceptAnswer(code); else roomAcceptOffer(code); break; }
+    case 'room-voice': roomToggleVoice(); break;
     case 'save-card': downloadFamilyCard(); break;
     case 'set-game-mode': state.mode = target.dataset.gameMode || 'solo'; if (state.mode === 'coop' && !state.coopCount) state.coopCount = 2; render(); break;
     case 'set-coop-count': state.coopCount = Number(target.dataset.count) || 2; render(); break;
