@@ -451,6 +451,8 @@
   .room-quick button { padding: 3px 9px; font-size: 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); }
   .rel-bar { height: 4px; margin-top: 5px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
   .rel-bar span { display: block; height: 100%; background: var(--brand); }
+  .btn-friends { border-color: var(--brand); }
+  .mood-chip { opacity: .8; }
   .room-turn { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: 10.5px; color: var(--muted); }
   .room-turn b { color: var(--brand); }
   .room-input { display: flex; gap: 6px; }
@@ -33850,6 +33852,10 @@ function attrCapFor(run) {
         run.pendingChoice = transferChoice
         return run.pendingChoice
       }
+      const storyNode = relStoryChoice(run)
+      if (storyNode) { run.pendingChoice = pendingFromNode(storyNode); return run.pendingChoice }
+      const confessNode = confessChoice(run)
+      if (confessNode) { run.pendingChoice = pendingFromNode(confessNode); return run.pendingChoice }
       const chainNode = chainChoice(run)
       if (chainNode) { run.pendingChoice = pendingFromNode(chainNode); return run.pendingChoice }
       const relNode = relChoice(run)
@@ -36790,8 +36796,11 @@ function attrCapFor(run) {
 
     function chooseWeighted(pool, run) {
       if (pool.length === 0) return null
+      const moodState = moodStateOf(run)
       const weights = pool.map(event => {
-        const base = event.weight == null ? 1 : event.weight
+        let base = event.weight == null ? 1 : event.weight
+        if (event.tone === 'good') base *= moodState.good
+        else if (event.tone === 'bad') base *= moodState.bad
         return event.good ? base * (1 + (run.luck || 0) * 0.08) : base
       })
       const total = weights.reduce((sum, n) => sum + n, 0)
@@ -37195,6 +37204,8 @@ function attrCapFor(run) {
       run.lastYears = years
       echoFire(run)
       relTick(run)
+      moodStateTick(run)
+      relOffscreenTick(run)
       run.causeThisYear = null
       const stage = stageForRun(run)
       if (stage !== previousStage) {
@@ -38355,6 +38366,167 @@ function attrCapFor(run) {
       return null
     }
     // END MODERN_LOGIC
+
+    // BEGIN INSP5_LAYER
+    // ── v1.66.0：情绪状态 / NPC 离线生活 / 关系小传 / 表白 / 命运分叉 ──────
+    const MOOD_STATES = {
+      calm: { name: '平静', good: 1, bad: 1 },
+      anxious: { name: '焦虑', good: 0.85, bad: 1.3 },
+      high: { name: '亢奋', good: 1.35, bad: 0.9 },
+      low: { name: '低落', good: 0.7, bad: 1.15 },
+      tired: { name: '疲惫', good: 0.8, bad: 1.1 },
+    }
+
+    function moodStateOf(run) {
+      if (!run || !run.flags) return MOOD_STATES.calm
+      return MOOD_STATES[run.flags.moodState] || MOOD_STATES.calm
+    }
+
+    function moodStateTick(run) {
+      let s = 'calm'
+      if (run.health < 35 || run.wealth < 5) s = 'tired'
+      else if (run.mood >= 75) s = 'high'
+      else if (run.mood <= 30) s = 'low'
+      else if ((run.flags.choicesMade || 0) > 20 && run.flags.stress) s = 'anxious'
+      run.flags.moodState = s
+    }
+
+    // NPC 离线生活：很久不联系的人，自己也在过日子
+    const OFFSCREEN_LIFE = ['结婚了', '搬去了别的城市', '换了一份工作', '有了孩子', '生了一场病', '考上了研究生', '开了一家小店']
+    function relOffscreenTick(run) {
+      const rels = relEnsure(run)
+      rels.forEach(rel => {
+        if (rel.note) return
+        if (Math.random() > 0.012) return
+        rel.note = OFFSCREEN_LIFE[Math.floor(Math.random() * OFFSCREEN_LIFE.length)]
+        pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '你听说' + rel.name + rel.note + '。' })
+      })
+    }
+
+    // 关系小传：每个人 2 段
+    const REL_STORIES = {
+      father: [
+        { title: '父亲的那把旧工具', prompt: '父亲把用了半辈子的工具递给你，说以后用得上。', options: [
+          { id: 'dad_keep', label: '收下', desc: '关系 +10', aff: 10 },
+          { id: 'dad_sell', label: '卖了换钱', desc: '财富 +20，关系 −8', aff: -8, wealth: 20 },
+        ] },
+        { title: '父亲老了', prompt: '父亲开始记不清事情，把你叫成了别人的名字。', options: [
+          { id: 'dad_stay', label: '留下来照顾', desc: '关系 +12，心境 +4', aff: 12, mood: 4 },
+          { id: 'dad_away', label: '请人照看', desc: '关系 −6，省下时间', aff: -6, mood: -2 },
+        ] },
+      ],
+      friend: [
+        { title: '阿岚的婚礼', prompt: '阿岚要结婚了，请你一定去。', options: [
+          { id: 'fri_go', label: '去，还包了红包', desc: '关系 +12，财富 −10', aff: 12, wealth: -10 },
+          { id: 'fri_skip', label: '推说有事', desc: '关系 −10', aff: -10 },
+        ] },
+        { title: '阿岚借钱', prompt: '阿岚开口借一笔钱，说是急用。', options: [
+          { id: 'fri_lend', label: '借', desc: '关系 +8，财富 −15', aff: 8, wealth: -15 },
+          { id: 'fri_no', label: '不借', desc: '关系 −12', aff: -12 },
+        ] },
+      ],
+      partner: [
+        { title: '一起还房贷', prompt: '伴侣把账本摊在桌上，说这个月有点紧。', options: [
+          { id: 'par_share', label: '一起扛', desc: '关系 +10，心境 −2', aff: 10, mood: -2 },
+          { id: 'par_blame', label: '怪对方乱花', desc: '关系 −12', aff: -12 },
+        ] },
+        { title: '一场大病', prompt: '伴侣病了，需要人陪着去复查。', options: [
+          { id: 'par_go', label: '请假陪着', desc: '关系 +14，心境 +3', aff: 14, mood: 3 },
+          { id: 'par_work', label: '工作走不开', desc: '关系 −10', aff: -10 },
+        ] },
+      ],
+    }
+
+    function relStoryEnsure(run) {
+      if (!Array.isArray(run.flags._relStories)) run.flags._relStories = []
+      const rels = relEnsure(run)
+      rels.forEach(rel => {
+        if (!REL_STORIES[rel.id]) return
+        if (run.flags['relStorySeeded_' + rel.id]) return
+        run.flags['relStorySeeded_' + rel.id] = true
+        run.flags._relStories.push({ id: rel.id, stage: 0, at: run.age + 8 + Math.floor(Math.random() * 6) })
+      })
+      return run.flags._relStories
+    }
+
+    function relStoryChoice(run) {
+      const list = relStoryEnsure(run)
+      const due = list.find(item => item.at <= run.age)
+      if (!due) return null
+      const def = REL_STORIES[due.id]
+      const stage = def && def[due.stage]
+      if (!stage) { run.flags._relStories = list.filter(x => x !== due); return null }
+      const node = {
+        id: 'relstory_' + due.id + '_' + due.stage,
+        title: stage.title,
+        prompt: stage.prompt,
+        options: stage.options.map(opt => ({
+          id: opt.id,
+          label: opt.label,
+          desc: opt.desc,
+          resolve(next) {
+            const rels = relEnsure(next)
+            const rel = rels.find(r => r.id === due.id)
+            if (rel) rel.aff = clamp(rel.aff + (opt.aff || 0), 0, 100)
+            if (opt.wealth) next.wealth = Math.max(0, next.wealth + opt.wealth)
+            if (opt.mood) next.mood = clamp(next.mood + opt.mood, 0, 100)
+            const arr = next.flags._relStories || []
+            const idx = arr.findIndex(x => x.id === due.id)
+            if (def[due.stage + 1]) { if (idx >= 0) arr[idx] = { id: due.id, stage: due.stage + 1, at: next.age + 6 + Math.floor(Math.random() * 8) } }
+            else if (idx >= 0) arr.splice(idx, 1)
+            next.flags._relStories = arr
+            return { tone: opt.aff > 0 ? 'good' : 'bad', text: opt.label + '。' }
+          },
+        })),
+      }
+      return node
+    }
+
+    // 表白 / 保持距离
+    function confessChoice(run) {
+      if (!run || !run.flags || run.flags.confessedDone || run.age < 22 || run.age > 26) return null
+      const rels = relEnsure(run)
+      const target = rels.find(r => r.id === 'friend') || rels.find(r => r.id === 'partner')
+      if (!target) return null
+      run.flags.confessedDone = true
+      return {
+        id: 'confess',
+        title: '二十二岁 · 要不要说',
+        prompt: '有些话再不说，可能就没机会了。',
+        options: [
+          { id: 'confess_say', label: '说出来', desc: '可能成，也可能被拒绝', resolve(next) {
+            const rels2 = relEnsure(next)
+            const t = rels2.find(r => r.id === target.id) || rels2[0]
+            const ok = (t.aff || 0) >= 55 || Math.random() < 0.35
+            if (ok) {
+              t.aff = clamp((t.aff || 0) + 18, 0, 100)
+              next.flags.partnered = true
+              return { tone: 'good', text: '你说出口了。对方愣了很久，然后笑了。', effects: { mood: 10 } }
+            }
+            t.aff = clamp((t.aff || 0) - 12, 0, 100)
+            next.flags.single = true
+            return { tone: 'bad', text: '对方说，还是做朋友吧。你点点头，说好。', effects: { mood: -8 } }
+          } },
+          { id: 'confess_wait', label: '咽回去', desc: '保持现在的关系', resolve(next) {
+            next.flags.single = true
+            return { tone: 'normal', text: '你把话咽了回去。很多年后你还记得那个下午。', effects: { mood: 2 } }
+          } },
+        ],
+      }
+    }
+
+    // 命运分叉：给 UI 用的深拷贝
+    function forkSave(run) {
+      try {
+        const copy = JSON.parse(JSON.stringify(run))
+        delete copy.pendingChoice
+        delete copy.pendingScene
+        return copy
+      } catch (err) {
+        return null
+      }
+    }
+    // END INSP5_LAYER
 
     // BEGIN REL_CHAIN_LAYER
     // ── v1.64.0：关系网络 + 事件链（引擎段，不依赖 UI 的 state） ──────────
@@ -39641,7 +39813,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.65.0';
+  const APP_VERSION = '1.66.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -39713,6 +39885,19 @@ function attrCapFor(run) {
     })
     state.record.leaderboard.sort((a, b) => b.score - a.score)
     state.record.leaderboard = state.record.leaderboard.slice(0, 10)
+  }
+
+  function friendsHtml() {
+    return '<p class="panel-note">和朋友一起玩，有三种方式，都不用服务器。</p>'
+      + '<div class="review-row"><div class="review-age">接力</div><div class="review-body"><p><b>2–4 人轮流决定同一个人生</b></p>'
+      + '<p class="panel-note">40 岁收束，30 岁有一次必须两人同意的共同决策。'
+      + '<button class="btn btn-ghost btn-small" data-action="set-game-mode" data-game-mode="coop">选接力</button></p></div></div>'
+      + '<div class="review-row"><div class="review-age">挑战</div><div class="review-body"><p><b>同起点比分数</b></p>'
+      + '<p class="panel-note">生成一条链接发给朋友，对方用同样的起点跑一局，结算比分数。'
+      + '<button class="btn btn-ghost btn-small" data-action="set-game-mode" data-game-mode="duel">选挑战</button></p></div></div>'
+      + '<div class="review-row"><div class="review-age">房间</div><div class="review-body"><p><b>边玩边聊（文字 / 语音）</b></p>'
+      + '<p class="panel-note">本地房间同浏览器多标签；直连房间两台设备，复制粘贴连接码即可，可选语音。'
+      + '<button class="btn btn-ghost btn-small" data-action="open-room">打开房间</button></p></div></div>'
   }
 
   function leaderboardHtml() {
@@ -40285,7 +40470,7 @@ function attrCapFor(run) {
       if (!run || !run.flags) return '<p class="panel-note">还没有开始这一世。</p>'
       const rels = relEnsure(run)
       return rels.map(rel => '<div class="review-row"><div class="review-age">' + esc(rel.role) + '</div>'
-        + '<div class="review-body"><p><b>' + esc(rel.name) + '</b> · ' + Math.round(rel.aff) + ' / 100</p>'
+        + '<div class="review-body"><p><b>' + esc(rel.name) + '</b> · ' + Math.round(rel.aff) + ' / 100' + (rel.note ? ' · 近况：' + esc(rel.note) : '') + '</p>'
         + '<div class="rel-bar"><span style="width:' + Math.round(rel.aff) + '%"></span></div></div></div>').join('')
     }
     // END META_REL_UI
@@ -40421,8 +40606,8 @@ function attrCapFor(run) {
     const panel = state.homePanel;
     if (!panel) return '';
     const bucket = modeRecord(state.record, state.playMode);
-    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系' };
-    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS' };
+    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机' };
+    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS' };
     let body = '';
     if (panel === 'ach') body = achievementsPanelHtml(bucket);
     else if (panel === 'endings') body = endingGalleryHtml(bucket);
@@ -40432,6 +40617,7 @@ function attrCapFor(run) {
     else if (panel === 'rank') body = leaderboardHtml();
     else if (panel === 'meta') body = metaHtml();
     else if (panel === 'rels') body = relsHtml();
+    else if (panel === 'friends') body = friendsHtml();
     return '<div class="modal home-modal" role="dialog" aria-modal="true" aria-label="' + titles[panel] + '">'
       + '<section class="home-sheet">'
       + '<div class="home-sheet-head"><div><span class="modal-kicker">' + kicks[panel] + '</span><h2>' + titles[panel] + '</h2></div>'
@@ -40488,12 +40674,13 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.65.0 · 2026-11-29</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.66.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
       + '<div class="hero-seal" aria-hidden="true"><span>重</span><span>开</span></div>'
       + '<div class="hero-actions">'
+      + '<button class="btn btn-friends" data-action="open-friends">好友联机 <span aria-hidden="true">⚯</span></button>'
       + (state.legacy
         ? '<button class="btn btn-primary" data-action="start-setup">带着余荫重开 <span aria-hidden="true">→</span></button>'
           + '<button class="btn btn-ghost" data-action="start-over">从零重开</button>'
@@ -41497,6 +41684,7 @@ function aiPortraitFor(run) {
       + '<div class="grade-line"><span class="grade-badge" data-grade="' + esc(grade.grade) + '">' + esc(grade.grade) + '</span><strong>' + esc(grade.label) + '</strong><span class="grade-cause">终局：' + esc(run.cause) + '</span></div>'
       + '<div class="ending-stats">' + stats + '</div>'
       + (state.mode === 'coop' ? multiSummaryHtml() : '')
+      + ((run.flags && run.flags.single) ? '<p class="panel-note">这一世你是独自走完的。</p>' : '') + ((run.flags && run.flags.partnered) ? '<p class="panel-note">你有一个一起走完的人。</p>' : '')
       + (metaEnsure().perks.title ? '<p class="panel-note">世家称号 · 第 ' + ((state.record.dynasty && state.record.dynasty.gen) || 1) + ' 代</p>' : '')
       + (state.challenge ? '<div class="challenge-card"><span class="modal-kicker">CHALLENGE RESULT</span><p>' + esc(state.challenge.n || '对手') + ' 同起点拿了 <b>' + (state.challenge.s || 0) + '</b> 分，你 <b>' + (ending.score || 0) + '</b> 分 —— ' + ((ending.score || 0) >= (state.challenge.s || 0) ? '<b>你赢了</b>' : '这次差一点') + '。</p></div>' : '')
       + '<div class="ending-ach">' + achievements + '</div>'
@@ -41508,6 +41696,7 @@ function aiPortraitFor(run) {
       + '<button class="btn btn-ghost" data-action="restart">重开模式</button>'
       + '<button class="btn btn-ghost" data-action="open-replay">回放这一生</button>'
       + '<button class="btn btn-ghost" data-action="copy-card">复制家族卡</button>'
+      + (state.fork ? '<button class="btn btn-ghost" data-action="rewind">回到 ' + state.fork.age + ' 岁那一刻（3 点）</button>' : '')
       + '<button class="btn btn-ghost" data-action="save-card">保存家族卡图片</button>'
       + '<button class="btn btn-ghost" data-action="copy-challenge">复制挑战链接</button>'
       + '<button class="btn btn-ghost" data-action="home">开始界面</button>'
@@ -41544,6 +41733,7 @@ function aiPortraitFor(run) {
       + '<span class="run-chip">目标 ' + (run.objectives || []).filter(item => item.done).length + ' / ' + ((run.objectives || []).length || 3) + '</span>'
       + '<span class="run-chip world-state-chip" data-tone="' + esc(run.worldState ? run.worldState.tone : 'normal') + '">世界：' + esc(run.worldState ? run.worldState.name : '风平浪静') + '</span>'
       + '<span class="run-chip era-chip">年代：' + esc((run.flags && run.flags.era) ? run.flags.era.name : '平淡') + '</span>'
+      + '<span class="run-chip mood-chip">情绪：' + esc(moodStateOf(run).name) + '</span>'
       + '<span class="run-chip">性别：' + esc(run.genderLabel || '未知') + '</span>'
       + '<span class="run-chip">' + esc(world.dossier[0]) + '：' + esc(educationLabel(run)) + '</span><span class="run-chip">' + esc(world.dossier[1]) + '：' + esc(jobLabel(run)) + '</span>'
       + '</div>'
@@ -41709,6 +41899,7 @@ function aiPortraitFor(run) {
     if (!state.run || !state.run.pendingChoice) return;
     stopAuto();
     const pickedLabel = ((state.run.pendingChoice.options || []).find(o => o.id === optionId) || {}).label || '';
+    if (!state.fork || state.fork.age !== state.run.age) { const snap = forkSave(state.run); if (snap) state.fork = snap };
     if (pickedLabel) roomBroadcastPick(pickedLabel);
     const currentName = state.mode === 'coop' ? multiTurnName() : '';
     if (state.mode === 'coop' && state.run.pendingChoice.id === 'coop_joint') {
@@ -42092,6 +42283,20 @@ function aiPortraitFor(run) {
     case 'room-voice': roomToggleVoice(); break;
     case 'start-daily': startDaily(); break;
     case 'meta-buy': metaBuy(target.dataset.id); break;
+    case 'rewind': {
+      const meta = metaEnsure()
+      if (!state.fork) break
+      if (meta.points < 3) { if (typeof showToast === 'function') showToast('传承点不够（需要 3 点）'); break }
+      meta.points -= 3
+      state.run = forkSave(state.fork)
+      state.fork = null
+      state.view = 'game'
+      state.ending = null
+      writeRecord(state.record)
+      if (typeof showToast === 'function') showToast('回到了那一年的岔路口')
+      render()
+      break;
+    }
     case 'room-nudge': roomSend('轮到你了，快选～'); if (typeof showToast === 'function') showToast('已催促 ' + multiTurnName()); break;
     case 'save-card': downloadFamilyCard(); break;
     case 'set-game-mode': state.mode = target.dataset.gameMode || 'solo'; if (state.mode === 'coop' && !state.coopCount) state.coopCount = 2; render(); break;
