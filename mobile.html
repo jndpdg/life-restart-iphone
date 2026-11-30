@@ -1899,6 +1899,17 @@
   <div id="app" class="app"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script>
+if (window && typeof window.addEventListener === 'function') window.addEventListener('error', function (e) {
+  try {
+    var el = document.getElementById('app')
+    if (!el || el.children.length) return
+    el.innerHTML = '<div style="padding:24px;font:14px/1.7 system-ui,sans-serif;color:#2c2a26;background:#f6f1e6;min-height:100vh">'
+      + '<b>游戏启动失败</b><br><span style="color:#8a2b2b">' + String((e && e.message) || '未知错误') + '</span>'
+      + '<br><span style="opacity:.7">' + String((e && e.filename) || '') + ':' + String((e && e.lineno) || '') + '</span>'
+      + '<br><br>把这段发给开发者即可定位。</div>'
+  } catch (err) {}
+})
+
     const STORAGE_KEY = 'dsh.life-restart.record.v1';
     const TOTAL_POINTS = 15
     const ALLOC_MAX = 15
@@ -38375,6 +38386,25 @@ function attrCapFor(run) {
       high: { name: '亢奋', good: 1.35, bad: 0.9 },
       low: { name: '低落', good: 0.7, bad: 1.15 },
       tired: { name: '疲惫', good: 0.8, bad: 1.1 },
+      angry: { name: '愤怒', good: 0.9, bad: 1.25 },
+      sad: { name: '悲伤', good: 0.65, bad: 1.2 },
+      scared: { name: '恐惧', good: 0.8, bad: 1.4 },
+      joy: { name: '喜悦', good: 1.45, bad: 0.8 },
+      surprise: { name: '惊讶', good: 1.2, bad: 1.05 },
+      disgust: { name: '厌恶', good: 0.85, bad: 1.1 },
+    }
+    const MOOD_NARRATION = {
+      angry: '你发现自己最近很容易上火。',
+      sad: '你做什么都提不起劲。',
+      scared: '你总觉得有什么东西在追着你。',
+      joy: '你走路都轻快了些。',
+      surprise: '最近的事一件接一件，你有点应接不暇。',
+      disgust: '你对很多事都生出一种说不清的厌烦。',
+      anxious: '你开始反复检查同一件事。',
+      tired: '你睡多久都觉得不够。',
+      low: '你把很多话咽了回去。',
+      high: '你觉得自己什么都能做成。',
+      calm: '你难得地平静了一阵。',
     }
 
     function moodStateOf(run) {
@@ -38384,11 +38414,20 @@ function attrCapFor(run) {
 
     function moodStateTick(run) {
       let s = 'calm'
-      if (run.health < 35 || run.wealth < 5) s = 'tired'
-      else if (run.mood >= 75) s = 'high'
+      if (run.health < 30) s = 'tired'
+      else if (run.mood <= 12) s = 'sad'
       else if (run.mood <= 30) s = 'low'
-      else if ((run.flags.choicesMade || 0) > 20 && run.flags.stress) s = 'anxious'
+      else if (run.mood >= 88) s = 'joy'
+      else if (run.mood >= 72) s = 'high'
+      else if (run.flags.stress && (run.flags.choicesMade || 0) > 20) s = 'anxious'
+      else if (run.wealth < 8) s = 'scared'
+      else if (run.flags.angry) s = 'angry'
+      else if (run.flags.disgust) s = 'disgust'
+      const prev = run.flags.moodState
       run.flags.moodState = s
+      if (prev && prev !== s && MOOD_NARRATION[s] && Math.random() < 0.5) {
+        pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【情绪】' + MOOD_NARRATION[s] })
+      }
     }
 
     // NPC 离线生活：很久不联系的人，自己也在过日子
@@ -38562,6 +38601,18 @@ function attrCapFor(run) {
       if (run.age === 25 && !rels.find(r => r.id === 'partner')) rels.push({ id: 'partner', name: '伴侣', role: '家人', aff: 60 })
       if ((run.flags.children || 0) > 0 && !rels.find(r => r.id === 'child')) {
         rels.push({ id: 'child', name: run.flags.heirName || '孩子', role: '孩子', aff: 70 })
+      }
+      rels.forEach(rel => {
+        if (run.flags.moodState === 'low' || run.flags.moodState === 'sad') rel.aff = clamp((rel.aff || 0) - 1, 0, 100)
+        if (run.flags.moodState === 'joy' && (rel.id === 'child' || rel.id === 'partner')) rel.aff = clamp((rel.aff || 0) + 1, 0, 100)
+      })
+      const leaving = rels.find(rel => rel.aff <= 5 && !run.flags['relLeft_' + rel.id])
+      if (leaving) {
+        run.flags['relLeft_' + leaving.id] = true
+        run.flags.rels = rels.filter(rel => rel !== leaving)
+        pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【关系 · ' + leaving.name + '】' + leaving.name + '走了，没有留下联系方式。', effects: { mood: -8 } })
+        applyEffects(run, { mood: -8 })
+        return
       }
       const avg = relAvg(run)
       if (avg > 75) run.mood = clamp(run.mood + 1, 0, 100)
@@ -38786,7 +38837,9 @@ function attrCapFor(run) {
       const echo = due[0]
       run.flags._echoes = run.flags._echoes.filter(e => e !== echo)
       const pool = ECHO_TEMPLATES[echo.tone] || ECHO_TEMPLATES.normal
-      const text = pool[Math.floor(Math.random() * pool.length)].replace('%s', echo.label)
+      let text = pool[Math.floor(Math.random() * pool.length)].replace('%s', echo.label)
+      if (run.flags.moodState === 'joy') text += '那天阳光好得不像话。'
+      if (run.flags.moodState === 'sad') text = text.split('。').slice(0, 1).join('。') + '。'
       const effects = echo.tone === 'good'
         ? { mood: 4, wealth: 6 }
         : echo.tone === 'bad'
@@ -39813,7 +39866,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.66.0';
+  const APP_VERSION = '1.67.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40674,7 +40727,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.66.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.67.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -42041,6 +42094,7 @@ function aiPortraitFor(run) {
     state.run.playMode = mode;
     if (state.mode === 'daily') state.run.flags.daily = dailyKey();
     metaApply(state.run)
+    state.rewindUsed = false
     if (state.mode === 'coop') { multiStartPlayers(state.coopCount || 2); state.run.flags.coop = true; state.run.flags.coopCap = 40 }
     {
       const bonus = eraAtBirthBonus(state.run)
@@ -42286,10 +42340,17 @@ function aiPortraitFor(run) {
     case 'rewind': {
       const meta = metaEnsure()
       if (!state.fork) break
+      if (state.rewindUsed) { if (typeof showToast === 'function') showToast('这一世已经回过一次了'); break }
       if (meta.points < 3) { if (typeof showToast === 'function') showToast('传承点不够（需要 3 点）'); break }
+      state.rewindUsed = true
       meta.points -= 3
       state.run = forkSave(state.fork)
       state.fork = null
+      // 回滚后世界略有不同：运气浮动一点，后续随机也会变
+      if (state.run) {
+        state.run.luck = (state.run.luck || 0) + (Math.random() < 0.5 ? -1 : 1)
+        state.run.flags.rebuilt = true
+      }
       state.view = 'game'
       state.ending = null
       writeRecord(state.record)
