@@ -33863,6 +33863,8 @@ function attrCapFor(run) {
         run.pendingChoice = transferChoice
         return run.pendingChoice
       }
+      const subNode = subChoice(run)
+      if (subNode) { run.pendingChoice = pendingFromNode(subNode); return run.pendingChoice }
       const storyNode = relStoryChoice(run)
       if (storyNode) { run.pendingChoice = pendingFromNode(storyNode); return run.pendingChoice }
       const confessNode = confessChoice(run)
@@ -37215,6 +37217,7 @@ function attrCapFor(run) {
       run.lastYears = years
       echoFire(run)
       relTick(run)
+      subTick(run)
       moodStateTick(run)
       relOffscreenTick(run)
       run.causeThisYear = null
@@ -38377,6 +38380,170 @@ function attrCapFor(run) {
       return null
     }
     // END MODERN_LOGIC
+
+    // BEGIN WORLD_SUBS_LAYER
+    // ── v1.68.0：六个世界的专属子系统（星舰按你的要求不再扩展） ──────────
+    function subState(run) {
+      if (!run.flags.sub) run.flags.sub = {}
+      const s = run.flags.sub
+      if (run.worldId === 'wasteland') {
+        if (s.water == null) s.water = 8
+        if (s.fuel == null) s.fuel = 6
+        if (!s.towns) s.towns = { 铁锈镇: 0, 绿洲: 0, 高架城: 0 }
+      }
+      if (run.worldId === 'cyber') {
+        if (s.chrome == null) s.chrome = 0
+        if (s.humanity == null) s.humanity = 100
+        if (!s.corps) s.corps = { 荒坂: 0, 军用科技: 0, 网监: 0 }
+      }
+      if (run.worldId === 'magic') {
+        if (s.house == null) s.house = 0
+        if (s.rival == null) s.rival = 20
+        if (s.backfire == null) s.backfire = 0
+      }
+      if (run.worldId === 'cultivation') {
+        if (s.dao == null) s.dao = 0
+        if (s.sect == null) s.sect = '散修'
+        if (s.contribution == null) s.contribution = 0
+      }
+      if (run.worldId === 'jianghu') {
+        if (s.fame == null) s.fame = 20
+        if (s.sect == null) s.sect = '无门无派'
+      }
+      return s
+    }
+
+    function subTick(run) {
+      const s = subState(run)
+      if (run.worldId === 'wasteland') {
+        s.water -= 1 + Math.floor(Math.random() * 2)
+        s.fuel -= Math.floor(Math.random() * 2)
+        if (s.water < 0) { s.water = 0; run.health = clamp(run.health - 4, 0, 100); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】水壶见了底，你舔了舔干裂的嘴唇。' }) }
+        if (s.fuel < 0) { s.fuel = 0; run.wealth = Math.max(0, run.wealth - 5); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】车没油了，你只能把能拆的都拆下来换。' }) }
+      }
+      if (run.worldId === 'cyber') {
+        s.humanity = clamp(100 - s.chrome * 7 - s.backfire * 3, 0, 100)
+        if (s.humanity <= 30 && !run.flags.cyberPsycho) { run.flags.cyberPsycho = true; pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【赛博】你开始分不清哪句话是自己想说的。' }) }
+        if (s.humanity <= 30) run.mood = clamp(run.mood - 1, 0, 100)
+      }
+      if (run.worldId === 'magic') {
+        s.house += Math.floor(Math.random() * 5) - 1
+        s.rival += Math.floor(Math.random() * 4) - 1
+        if (Math.random() < 0.06) {
+          s.backfire += 1
+          run.health = clamp(run.health - (3 + Math.floor(Math.random() * 5)), 0, 100)
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【魔法】咒语在最后一刻反噬，你的手指黑了一块。' })
+        }
+      }
+      if (run.worldId === 'cultivation') {
+        s.contribution += 1 + (s.sect === '散修' ? 0 : 1)
+        if (s.dao > 0 && Math.random() < 0.25) {
+          run.health = clamp(run.health - 2, 0, 100)
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【道伤】旧伤又发作了，你按住胸口等它过去。' })
+        }
+      }
+      if (run.worldId === 'jianghu') {
+        s.fame = clamp(s.fame + Math.floor(Math.random() * 5) - 2, 0, 100)
+      }
+    }
+
+    // 每个世界 2–3 个专属抉择，按年龄触发一次
+    function subAllow(run, id) {
+      const key = 'subSeen_' + id
+      if (run.flags[key]) return false
+      run.flags[key] = true
+      return true
+    }
+
+    function subChoice(run) {
+      if (!run || !run.flags || run.age < 14) return null
+      const s = subState(run)
+      const done = key => { if (run.flags['sub_' + key]) return true; run.flags['sub_' + key] = true; return false }
+
+      if (run.worldId === 'wasteland') {
+        if (run.age >= 18 && subAllow(run, 'findwater')) {
+          return { id: 'sub_findwater', title: '水快没了', prompt: '水壶只剩一层底。前面有三个选择。', options: [
+            { id: 'sub_w1', label: '去抢', desc: '水 +4，健康 −6', resolve(next) { const t = subState(next); t.water += 4; next.health = clamp(next.health - 6, 0, 100); return { tone: 'bad', text: '你抢到了水，也挨了一棍。' } } },
+            { id: 'sub_w2', label: '拿东西换', desc: '水 +3，财富 −20', resolve(next) { const t = subState(next); t.water += 3; next.wealth = Math.max(0, next.wealth - 20); return { tone: 'normal', text: '你用半箱零件换了两桶水。' } } },
+            { id: 'sub_w3', label: '省着喝', desc: '水 +1，心境 −3', resolve(next) { const t = subState(next); t.water += 1; next.mood = clamp(next.mood - 3, 0, 100); return { tone: 'bad', text: '你把一天的水分成三天喝。' } } },
+          ] }
+        }
+        if (run.age >= 26 && subAllow(run, 'town')) {
+          return { id: 'sub_town', title: '去哪个聚落', prompt: '三条路，三个地方，各有各的规矩。', options: [
+            { id: 'sub_t1', label: '铁锈镇', desc: '名声 +1', resolve(next) { subState(next).towns['铁锈镇'] += 1; return { tone: 'normal', text: '铁锈镇的人记住了你的脸。' } } },
+            { id: 'sub_t2', label: '绿洲', desc: '名声 +1，水 +2', resolve(next) { const t = subState(next); t.towns['绿洲'] += 1; t.water += 2; return { tone: 'good', text: '绿洲的人给了你一瓢水。' } } },
+            { id: 'sub_t3', label: '高架城', desc: '名声 +1，燃料 +2', resolve(next) { const t = subState(next); t.towns['高架城'] += 1; t.fuel += 2; return { tone: 'good', text: '高架城的人卖了半桶油给你。' } } },
+          ] }
+        }
+      }
+
+      if (run.worldId === 'cultivation') {
+        if (run.age >= 16 && subAllow(run, 'sect')) {
+          return { id: 'sub_sect', title: '拜入哪一门', prompt: '山门就在眼前，也有人劝你做个散修。', options: [
+            { id: 'sub_c1', label: '拜入青岚宗', desc: '有贡献、有约束', resolve(next) { subState(next).sect = '青岚宗'; return { tone: 'normal', text: '你磕了三个头，成了青岚宗的弟子。' } } },
+            { id: 'sub_c2', label: '做个散修', desc: '自由，但没人给你丹药', resolve(next) { subState(next).sect = '散修'; return { tone: 'normal', text: '你没拜任何人，自己找了座山洞。' } } },
+          ] }
+        }
+        const breakKey = 'sub_break_' + run.age
+        if (run.age >= 22 && run.age % 12 === 2 && subAllow(run, breakKey)) {
+          const key = breakKey
+          run.flags[key] = true
+          return { id: 'sub_break_' + run.age, title: '冲关', prompt: '修为到了瓶颈，前面是一道槛。', options: [
+            { id: 'sub_c3', label: '稳妥突破', desc: '成功率高，收益小', resolve(next) { if (Math.random() < 0.75) { next.mood = clamp(next.mood + 6, 0, 100); return { tone: 'good', text: '你稳稳地过了一关。' } } subState(next).dao += 1; return { tone: 'bad', text: '关没过成，留下一点暗伤。' } } },
+            { id: 'sub_c4', label: '强行突破', desc: '收益大，失败留道伤', resolve(next) { if (Math.random() < 0.45) { next.attrs.int = (next.attrs.int || 0) + 3; return { tone: 'great', text: '你硬闯过去，境界跳了一截。' } } subState(next).dao += 1; next.health = clamp(next.health - 8, 0, 100); return { tone: 'bad', text: '你吐了一口血，境界没动，道伤更深了。' } } },
+            { id: 'sub_c5', label: '不冲', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你决定再等等。' } } },
+          ] }
+        }
+      }
+
+      if (run.worldId === 'magic') {
+        if (run.age >= 15 && subAllow(run, 'cup')) {
+          return { id: 'sub_cup', title: '学院杯', prompt: '一年一度的学院杯要开始了。', options: [
+            { id: 'sub_m1', label: '全力准备', desc: '学院分 +8，健康 −3', resolve(next) { const t = subState(next); t.house += 8; next.health = clamp(next.health - 3, 0, 100); return { tone: 'good', text: '你几乎住在图书馆里，学院杯拿了名次。' } } },
+            { id: 'sub_m2', label: '抄近路', desc: '学院分 +4，有风险', resolve(next) { const t = subState(next); if (Math.random() < 0.6) { t.house += 4; return { tone: 'normal', text: '你用了点小手段，没人发现。' } } t.house -= 6; next.flags.caught = true; return { tone: 'bad', text: '你被抓了个正着，学院分倒扣。' } } },
+          ] }
+        }
+        if (run.age >= 20 && subAllow(run, 'rival')) {
+          return { id: 'sub_rival', title: '宿敌的挑衅', prompt: '那位一直看你不顺眼的人，在走廊拦住了你。', options: [
+            { id: 'sub_m3', label: '应战', desc: '胜则声望 +10', resolve(next) { const t = subState(next); if (Math.random() < 0.55) { t.rival -= 5; t.house += 10; return { tone: 'good', text: '你赢了，围观的人鼓起掌。' } } t.rival += 5; next.health = clamp(next.health - 6, 0, 100); return { tone: 'bad', text: '你输了，还挂了点彩。' } } },
+            { id: 'sub_m4', label: '走开', desc: '心境 −2', resolve(next) { next.mood = clamp(next.mood - 2, 0, 100); return { tone: 'normal', text: '你从他身边绕了过去。' } } },
+          ] }
+        }
+      }
+
+      if (run.worldId === 'cyber') {
+        const chromeKey = 'sub_chrome_' + run.age
+        if (run.age >= 24 && run.age % 12 === 0 && subAllow(run, chromeKey)) {
+          const key = chromeKey
+          run.flags[key] = true
+          return { id: 'sub_chrome_' + run.age, title: '装不装义体', prompt: '医生把箱子推过来，里面是一件新的义体。', options: [
+            { id: 'sub_y1', label: '装上', desc: '体质 +3，人性 −7', resolve(next) { const t = subState(next); t.chrome += 1; next.attrs.body = (next.attrs.body || 0) + 3; next.flags.cyber = true; return { tone: 'good', text: '新的手臂比原来的顺手，也比原来的凉。' } } },
+            { id: 'sub_y2', label: '不装', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你把箱子推了回去。' } } },
+          ] }
+        }
+        if (run.age >= 28 && subAllow(run, 'corp')) {
+          return { id: 'sub_corp', title: '接谁家的活', prompt: '三家公司同时给你发了消息。', options: [
+            { id: 'sub_y3', label: '荒坂', desc: '荒坂 +2，财富 +25', resolve(next) { const t = subState(next); t.corps['荒坂'] += 2; next.wealth += 25; return { tone: 'good', text: '荒坂的钱到账很快。' } } },
+            { id: 'sub_y4', label: '军用科技', desc: '军用科技 +2，体质 +1', resolve(next) { const t = subState(next); t.corps['军用科技'] += 2; next.attrs.body = (next.attrs.body || 0) + 1; return { tone: 'good', text: '军用科技给你做了个免费升级。' } } },
+            { id: 'sub_y5', label: '网监', desc: '网监 +2，人性 −3', resolve(next) { const t = subState(next); t.corps['网监'] += 2; return { tone: 'normal', text: '网监要你删掉一些东西。' } } },
+          ] }
+        }
+      }
+
+      if (run.worldId === 'jianghu') {
+        const hallKey = 'sub_hall_' + run.age
+        if (run.age >= 30 && run.age % 20 === 10 && subAllow(run, hallKey)) {
+          const key = hallKey
+          run.flags[key] = true
+          return { id: 'sub_hall_' + run.age, title: '武林大会', prompt: '十年一次的武林大会，江湖上有名有姓的都来了。', options: [
+            { id: 'sub_j1', label: '下场', desc: '名望大涨或受伤', resolve(next) { const t = subState(next); if (Math.random() < 0.5) { t.fame = clamp(t.fame + 20, 0, 100); return { tone: 'great', text: '你在台上赢了三场，台下记住了你的名字。' } } t.fame = clamp(t.fame + 4, 0, 100); next.health = clamp(next.health - 10, 0, 100); return { tone: 'bad', text: '你输了，还断了一根肋骨。' } } },
+            { id: 'sub_j2', label: '只在台下看', desc: '名望 +2', resolve(next) { subState(next).fame = clamp(subState(next).fame + 2, 0, 100); return { tone: 'normal', text: '你在人群里看完了整场。' } } },
+          ] }
+        }
+      }
+      return null
+    }
+    // END WORLD_SUBS_LAYER
 
     // BEGIN INSP5_LAYER
     // ── v1.66.0：情绪状态 / NPC 离线生活 / 关系小传 / 表白 / 命运分叉 ──────
@@ -39866,7 +40033,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.67.0';
+  const APP_VERSION = '1.68.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -39938,6 +40105,26 @@ function attrCapFor(run) {
     })
     state.record.leaderboard.sort((a, b) => b.score - a.score)
     state.record.leaderboard = state.record.leaderboard.slice(0, 10)
+  }
+
+  function worldSubHtml() {
+    const run = state.run
+    const s = run && run.flags && run.flags.sub
+    if (!s) return '<p class="panel-note">这一世还没有专属状态。</p>'
+    const rows = []
+    if (run.worldId === 'wasteland') {
+      rows.push(['水', s.water + ' 天'], ['燃料', s.fuel + ' 桶'], ['铁锈镇', s.towns['铁锈镇']], ['绿洲', s.towns['绿洲']], ['高架城', s.towns['高架城']])
+    } else if (run.worldId === 'cyber') {
+      rows.push(['义体', s.chrome + ' 件'], ['人性', s.humanity + ' / 100'], ['荒坂', s.corps['荒坂']], ['军用科技', s.corps['军用科技']], ['网监', s.corps['网监']])
+    } else if (run.worldId === 'magic') {
+      rows.push(['学院分', s.house], ['宿敌', s.rival], ['反噬', s.backfire + ' 次'])
+    } else if (run.worldId === 'cultivation') {
+      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao])
+    } else if (run.worldId === 'jianghu') {
+      rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'])
+    }
+    if (!rows.length) return '<p class="panel-note">这个世界的专属状态还没做。</p>'
+    return rows.map(row => '<div class="review-row"><div class="review-age">' + esc(String(row[0])) + '</div><div class="review-body"><p><b>' + esc(String(row[1])) + '</b></p></div></div>').join('')
   }
 
   function friendsHtml() {
@@ -40659,8 +40846,8 @@ function attrCapFor(run) {
     const panel = state.homePanel;
     if (!panel) return '';
     const bucket = modeRecord(state.record, state.playMode);
-    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机' };
-    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS' };
+    const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机', world: '这一世的世界' };
+    const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS', world: 'WORLD' };
     let body = '';
     if (panel === 'ach') body = achievementsPanelHtml(bucket);
     else if (panel === 'endings') body = endingGalleryHtml(bucket);
@@ -40671,6 +40858,7 @@ function attrCapFor(run) {
     else if (panel === 'meta') body = metaHtml();
     else if (panel === 'rels') body = relsHtml();
     else if (panel === 'friends') body = friendsHtml();
+    else if (panel === 'world') body = worldSubHtml();
     return '<div class="modal home-modal" role="dialog" aria-modal="true" aria-label="' + titles[panel] + '">'
       + '<section class="home-sheet">'
       + '<div class="home-sheet-head"><div><span class="modal-kicker">' + kicks[panel] + '</span><h2>' + titles[panel] + '</h2></div>'
@@ -40693,6 +40881,7 @@ function attrCapFor(run) {
       ['rank', '本机排行榜', (state.record.leaderboard && state.record.leaderboard.length ? '最高 ' + state.record.leaderboard[0].score + ' 分' : '还没有')],
       ['meta', '传承', (state.record.meta ? state.record.meta.points + ' 点' : '0 点')],
       ['rels', '关系', '这一世的人际'],
+      ['world', '世界状态', '资源 / 门派 / 声望'],
       ['save', '设置与存档', state.playMode === 'text' ? '纯文本' : '互动'],
     ];
     return '<div class="home-menu">' + items.map(item =>
@@ -40727,7 +40916,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.67.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.68.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
