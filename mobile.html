@@ -2890,7 +2890,14 @@ function attrCapFor(run) {
           parts.push(bbTag(season.league, season.club) + ' 本赛季 ' + season.games + ' 场，场均 ' + season.ppg.toFixed(1) + ' 分 '
             + season.rpg.toFixed(1) + ' 篮板 ' + season.apg.toFixed(1) + ' 助攻' + (season.honour ? '，' + season.honour : '') + '。');
           if (season.ntLine) parts.push(bbNationTag(state.nation) + ' 你入选国家队集训，打了 ' + season.ntLine.caps + ' 场热身赛。');
-          if (Math.random() < 0.06) {
+          if (run.age > 0 && run.age % 10 === 0) {
+          const rank = s.house >= 40 ? 1 : s.house >= 20 ? 2 : s.house >= 5 ? 3 : 4
+          run.flags.cupRank = rank
+          if (rank === 1) { run.mood = clamp(run.mood + 6, 0, 100); run.wealth += 10; pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【学院杯】这一届你们院拿了第一，全院都在庆祝。' }) }
+          else if (rank === 4) { run.mood = clamp(run.mood - 4, 0, 100); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【学院杯】你们院垫底，教授看你的眼神不太对。' }) }
+          else pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【学院杯】这一届你们院排第 ' + rank + '。' })
+        }
+        if (Math.random() < 0.06) {
             state.injured = 1;
             state.ability = Math.max(24, state.ability - Math.round(fbRnd(1, 3)));
             parts.push('【伤病】一次落地时脚踝一扭，你听见了自己身体里的一声闷响。');
@@ -38413,6 +38420,14 @@ function attrCapFor(run) {
       return s
     }
 
+    function jianghuTitle(fame) {
+      if (fame >= 95) return '武林盟主'
+      if (fame >= 80) return '宗师'
+      if (fame >= 60) return '侠客'
+      if (fame >= 40) return '剑客'
+      return ''
+    }
+
     function subTick(run) {
       const s = subState(run)
       if (run.worldId === 'wasteland') {
@@ -38485,6 +38500,18 @@ function attrCapFor(run) {
           ] }
         }
         const breakKey = 'sub_break_' + run.age
+        if (run.age >= 40 && subAllow(run, 'exchange')) {
+          return { id: 'sub_exchange', title: '贡献兑换', prompt: '宗门贡献攒到了一些，可以换点东西。', options: [
+            { id: 'sub_e1', label: '换镇派功法', desc: '智力 +4，贡献清空', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.attrs.int = (next.attrs.int || 0) + 4; next.flags.sectArt = true; return { tone: 'great', text: '你换到了镇派功法，从此修行是另一条路。' } } return { tone: 'bad', text: '贡献不够，执事摇了摇头。' } } },
+            { id: 'sub_e2', label: '换丹药', desc: '健康 +10，贡献 −10', resolve(next) { const t2 = subState(next); if (t2.contribution >= 10) { t2.contribution -= 10; next.health = clamp(next.health + 10, 0, 100); return { tone: 'good', text: '丹药入口即化，旧伤轻了些。' } } return { tone: 'normal', text: '贡献不够，你只领到两颗寻常丹药。' } } },
+          ] }
+        }
+        if (run.age >= 55 && subAllow(run, 'betray')) {
+          return { id: 'sub_betray', title: '走还是留', prompt: '宗门要你做一件你不想做的事。', options: [
+            { id: 'sub_e3', label: '叛出宗门', desc: '失去宗门加成，心境 −6', resolve(next) { const t2 = subState(next); t2.sect = '叛徒'; t2.contribution = 0; next.flags.betrayed = true; return { tone: 'bad', text: '你下了山，再没回去过。' } } },
+            { id: 'sub_e4', label: '留下', desc: '贡献 +15', resolve(next) { const t2 = subState(next); t2.contribution += 15; return { tone: 'normal', text: '你留了下来，把这件事咽进肚子里。' } } },
+          ] }
+        }
         if (run.age >= 22 && run.age % 12 === 2 && subAllow(run, breakKey)) {
           const key = breakKey
           run.flags[key] = true
@@ -38521,11 +38548,18 @@ function attrCapFor(run) {
             { id: 'sub_y2', label: '不装', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你把箱子推了回去。' } } },
           ] }
         }
+        if ((run.age >= 30 && run.age < 45) && subAllow(run, 'recover')) {
+          return { id: 'sub_recover', title: '把自己找回来', prompt: '你开始觉得身体里有些东西不是自己的。', options: [
+            { id: 'sub_y6', label: '去看心理医生', desc: '人性 +12，财富 −30', resolve(next) { const t2 = subState(next); next.wealth = Math.max(0, next.wealth - 30); t2.humanity = clamp(t2.humanity + 12, 0, 100); return { tone: 'good', text: '医生听你说完，给你开了一瓶没有标签的药。' } } },
+            { id: 'sub_y7', label: '请长假', desc: '人性 +6，心境 +6', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 6, 0, 100); next.mood = clamp(next.mood + 6, 0, 100); return { tone: 'good', text: '你关掉了所有通知，在郊外住了半个月。' } } },
+            { id: 'sub_y8', label: '拆掉一件义体', desc: '人性 +10，体质 −3', resolve(next) { const t2 = subState(next); t2.chrome = Math.max(0, t2.chrome - 1); t2.humanity = clamp(t2.humanity + 10, 0, 100); next.attrs.body = Math.max(1, (next.attrs.body || 0) - 3); return { tone: 'normal', text: '手术之后你的手有点抖，但脑子里安静了。' } } },
+          ] }
+        }
         if (run.age >= 28 && subAllow(run, 'corp')) {
           return { id: 'sub_corp', title: '接谁家的活', prompt: '三家公司同时给你发了消息。', options: [
-            { id: 'sub_y3', label: '荒坂', desc: '荒坂 +2，财富 +25', resolve(next) { const t = subState(next); t.corps['荒坂'] += 2; next.wealth += 25; return { tone: 'good', text: '荒坂的钱到账很快。' } } },
-            { id: 'sub_y4', label: '军用科技', desc: '军用科技 +2，体质 +1', resolve(next) { const t = subState(next); t.corps['军用科技'] += 2; next.attrs.body = (next.attrs.body || 0) + 1; return { tone: 'good', text: '军用科技给你做了个免费升级。' } } },
-            { id: 'sub_y5', label: '网监', desc: '网监 +2，人性 −3', resolve(next) { const t = subState(next); t.corps['网监'] += 2; return { tone: 'normal', text: '网监要你删掉一些东西。' } } },
+            { id: 'sub_y3', label: '荒坂', desc: '荒坂 +2，其余 −2，财富 +25', resolve(next) { const t = subState(next); t.corps['荒坂'] += 2; t.corps['军用科技'] = Math.max(0, t.corps['军用科技'] - 2); t.corps['网监'] = Math.max(0, t.corps['网监'] - 2); next.wealth += 25; return { tone: 'good', text: '荒坂的钱到账很快。' } } },
+            { id: 'sub_y4', label: '军用科技', desc: '军用科技 +2，其余 −2，体质 +1', resolve(next) { const t = subState(next); t.corps['军用科技'] += 2; t.corps['荒坂'] = Math.max(0, t.corps['荒坂'] - 2); t.corps['网监'] = Math.max(0, t.corps['网监'] - 2); next.attrs.body = (next.attrs.body || 0) + 1; return { tone: 'good', text: '军用科技给你做了个免费升级。' } } },
+            { id: 'sub_y5', label: '网监', desc: '网监 +2，其余 −2，人性 −3', resolve(next) { const t = subState(next); t.corps['网监'] += 2; t.corps['荒坂'] = Math.max(0, t.corps['荒坂'] - 2); t.corps['军用科技'] = Math.max(0, t.corps['军用科技'] - 2); return { tone: 'normal', text: '网监要你删掉一些东西。' } } },
           ] }
         }
       }
@@ -39049,6 +39083,7 @@ function attrCapFor(run) {
         ms && ms.jobName ? '职业：' + ms.jobName + (ms.degree ? ' · ' + ms.degree : '') : '',
         run && run.ending && run.ending.epitaph ? '墓志铭：' + run.ending.epitaph : '',
         '家族共 ' + (d.members.length || 1) + ' 代',
+        (run && run.worldId === 'jianghu' && run.flags && run.flags.sub && run.flags.sub.fame >= 40 ? '江湖称号 · ' + (run.flags.sub.fame >= 95 ? '武林盟主' : run.flags.sub.fame >= 80 ? '宗师' : run.flags.sub.fame >= 60 ? '侠客' : '剑客') : ''),
         (metaEnsure().perks.title ? '称号 · 世家' : ''),
       ].filter(Boolean)
       return lines.join('\n')
@@ -40033,7 +40068,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.68.0';
+  const APP_VERSION = '1.69.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40121,7 +40156,7 @@ function attrCapFor(run) {
     } else if (run.worldId === 'cultivation') {
       rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao])
     } else if (run.worldId === 'jianghu') {
-      rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'])
+      rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'])
     }
     if (!rows.length) return '<p class="panel-note">这个世界的专属状态还没做。</p>'
     return rows.map(row => '<div class="review-row"><div class="review-age">' + esc(String(row[0])) + '</div><div class="review-body"><p><b>' + esc(String(row[1])) + '</b></p></div></div>').join('')
@@ -40916,7 +40951,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.68.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.69.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
