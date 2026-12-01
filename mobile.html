@@ -38394,8 +38394,8 @@ function attrCapFor(run) {
       if (!run.flags.sub) run.flags.sub = {}
       const s = run.flags.sub
       if (run.worldId === 'wasteland') {
-        if (s.water == null) s.water = 8
-        if (s.fuel == null) s.fuel = 6
+        if (s.water == null) s.water = 20
+        if (s.fuel == null) s.fuel = 10
         if (!s.towns) s.towns = { 铁锈镇: 0, 绿洲: 0, 高架城: 0 }
       }
       if (run.worldId === 'cyber') {
@@ -38410,6 +38410,7 @@ function attrCapFor(run) {
       }
       if (run.worldId === 'cultivation') {
         if (s.dao == null) s.dao = 0
+        if (s.life == null) s.life = 1200
         if (s.sect == null) s.sect = '散修'
         if (s.contribution == null) s.contribution = 0
       }
@@ -38431,10 +38432,10 @@ function attrCapFor(run) {
     function subTick(run) {
       const s = subState(run)
       if (run.worldId === 'wasteland') {
-        s.water -= 1 + Math.floor(Math.random() * 2)
-        s.fuel -= Math.floor(Math.random() * 2)
-        if (s.water < 0) { s.water = 0; run.health = clamp(run.health - 4, 0, 100); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】水壶见了底，你舔了舔干裂的嘴唇。' }) }
-        if (s.fuel < 0) { s.fuel = 0; run.wealth = Math.max(0, run.wealth - 5); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】车没油了，你只能把能拆的都拆下来换。' }) }
+        s.water -= 1
+        s.fuel -= Math.random() < 0.5 ? 1 : 0
+        if (s.water <= 0) { s.water = 3; run.health = clamp(run.health - 3, 0, 100); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】水壶见了底，你舔了舔干裂的嘴唇。' }) }
+        if (s.fuel <= 0) { s.fuel = 2; run.wealth = Math.max(0, run.wealth - 4); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】车没油了，你只能把能拆的都拆下来换。' }) }
       }
       if (run.worldId === 'cyber') {
         s.humanity = clamp(100 - s.chrome * 7 - s.backfire * 3, 0, 100)
@@ -38452,6 +38453,14 @@ function attrCapFor(run) {
       }
       if (run.worldId === 'cultivation') {
         s.contribution += 1 + (s.sect === '散修' ? 0 : 1)
+        if (run.age % 5 === 0) s.life -= 1
+        if (s.life <= 0) {
+          run.health = 0
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【寿元】你的寿元尽了，坐化在洞府里。' })
+        } else if (s.life <= 200 && !run.flags.lifeWarned) {
+          run.flags.lifeWarned = true
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【寿元】你算了一下，剩下的日子不多了。' })
+        }
         if (s.dao > 0 && Math.random() < 0.25) {
           run.health = clamp(run.health - 2, 0, 100)
           pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【道伤】旧伤又发作了，你按住胸口等它过去。' })
@@ -38476,7 +38485,7 @@ function attrCapFor(run) {
       const done = key => { if (run.flags['sub_' + key]) return true; run.flags['sub_' + key] = true; return false }
 
       if (run.worldId === 'wasteland') {
-        if (run.age >= 18 && subAllow(run, 'findwater')) {
+        if (run.age >= 18 && subAllow(run, 'findwater' + Math.floor(run.age / 8))) {
           return { id: 'sub_findwater', title: '水快没了', prompt: '水壶只剩一层底。前面有三个选择。', options: [
             { id: 'sub_w1', label: '去抢', desc: '水 +4，健康 −6', resolve(next) { const t = subState(next); t.water += 4; next.health = clamp(next.health - 6, 0, 100); return { tone: 'bad', text: '你抢到了水，也挨了一棍。' } } },
             { id: 'sub_w2', label: '拿东西换', desc: '水 +3，财富 −20', resolve(next) { const t = subState(next); t.water += 3; next.wealth = Math.max(0, next.wealth - 20); return { tone: 'normal', text: '你用半箱零件换了两桶水。' } } },
@@ -38504,6 +38513,18 @@ function attrCapFor(run) {
           return { id: 'sub_exchange', title: '贡献兑换', prompt: '宗门贡献攒到了一些，可以换点东西。', options: [
             { id: 'sub_e1', label: '换镇派功法', desc: '智力 +4，贡献清空', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.attrs.int = (next.attrs.int || 0) + 4; next.flags.sectArt = true; return { tone: 'great', text: '你换到了镇派功法，从此修行是另一条路。' } } return { tone: 'bad', text: '贡献不够，执事摇了摇头。' } } },
             { id: 'sub_e2', label: '换丹药', desc: '健康 +10，贡献 −10', resolve(next) { const t2 = subState(next); if (t2.contribution >= 10) { t2.contribution -= 10; next.health = clamp(next.health + 10, 0, 100); return { tone: 'good', text: '丹药入口即化，旧伤轻了些。' } } return { tone: 'normal', text: '贡献不够，你只领到两颗寻常丹药。' } } },
+          ] }
+        }
+        if (run.age >= 80 && subAllow(run, 'longevity')) {
+          return { id: 'sub_longevity', title: '延寿丹', prompt: '丹房有一炉延寿丹，要拿贡献换。', options: [
+            { id: 'sub_l1', label: '换一炉', desc: '寿元 +400，贡献 −30', resolve(next) { const t2 = subState(next); if (t2.contribution >= 30) { t2.contribution -= 30; t2.life += 400; return { tone: 'good', text: '你多得了四百年。' } } return { tone: 'bad', text: '贡献不够，你只闻了闻药香。' } } },
+            { id: 'sub_l2', label: '不换', desc: '留着贡献', resolve(next) { return { tone: 'normal', text: '你把这事放下了。' } } },
+          ] }
+        }
+        if (s.life <= 200 && subAllow(run, 'bodySwap')) {
+          return { id: 'sub_bodyswap', title: '只剩二十年', prompt: '有一个禁术，可以换一副身体。', options: [
+            { id: 'sub_l3', label: '夺舍', desc: '寿元回到 1200，心境 −10，道伤 +1', resolve(next) { const t2 = subState(next); t2.life = 1200; t2.dao += 1; next.mood = clamp(next.mood - 10, 0, 100); return { tone: 'bad', text: '你换了一副身体，镜子里的人很陌生。' } } },
+            { id: 'sub_l4', label: '不夺', desc: '接受寿数', resolve(next) { next.mood = clamp(next.mood + 4, 0, 100); return { tone: 'normal', text: '你决定把这二十年好好过完。' } } },
           ] }
         }
         if (run.age >= 55 && subAllow(run, 'betray')) {
@@ -38548,11 +38569,23 @@ function attrCapFor(run) {
             { id: 'sub_y2', label: '不装', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你把箱子推了回去。' } } },
           ] }
         }
+        if (s.humanity <= 30 && subAllow(run, 'rescue')) {
+          return { id: 'sub_rescue', title: '有人来敲门', prompt: '一个老熟人站在门口，说听说你最近不太对。', options: [
+            { id: 'sub_r1', label: '跟他走', desc: '人性 +25，关系 +8', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 25, 0, 100); const rels = relEnsure(next); const f = rels.find(r => r.id === 'friend') || rels[0]; if (f) f.aff = clamp(f.aff + 8, 0, 100); return { tone: 'good', text: '他把你带到一间很安静的房子，住了很久。' } } },
+            { id: 'sub_r2', label: '关上门', desc: '人性 −10', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity - 10, 0, 100); next.flags.cyberPsycho = true; return { tone: 'bad', text: '你把门关上，屋里又只剩机器的声音。' } } },
+          ] }
+        }
         if ((run.age >= 30 && run.age < 45) && subAllow(run, 'recover')) {
           return { id: 'sub_recover', title: '把自己找回来', prompt: '你开始觉得身体里有些东西不是自己的。', options: [
             { id: 'sub_y6', label: '去看心理医生', desc: '人性 +12，财富 −30', resolve(next) { const t2 = subState(next); next.wealth = Math.max(0, next.wealth - 30); t2.humanity = clamp(t2.humanity + 12, 0, 100); return { tone: 'good', text: '医生听你说完，给你开了一瓶没有标签的药。' } } },
             { id: 'sub_y7', label: '请长假', desc: '人性 +6，心境 +6', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 6, 0, 100); next.mood = clamp(next.mood + 6, 0, 100); return { tone: 'good', text: '你关掉了所有通知，在郊外住了半个月。' } } },
-            { id: 'sub_y8', label: '拆掉一件义体', desc: '人性 +10，体质 −3', resolve(next) { const t2 = subState(next); t2.chrome = Math.max(0, t2.chrome - 1); t2.humanity = clamp(t2.humanity + 10, 0, 100); next.attrs.body = Math.max(1, (next.attrs.body || 0) - 3); return { tone: 'normal', text: '手术之后你的手有点抖，但脑子里安静了。' } } },
+            { id: 'sub_y8', label: '拆掉一件义体', desc: '人性 +10，体质 −3', resolve(next) { const t2 = subState(next); t2.chrome = Math.max(0, t2.chrome - 1); t2.humanity = clamp(t2.humanity + 10, 0, 100); next.attrs.body = Math.max(1, (next.attrs.body || 0) - 3); next.flags.recoverStage1 = true; return { tone: 'normal', text: '手术之后你的手有点抖，但脑子里安静了。' } } },
+          ] }
+        }
+        if (run.flags.recoverStage1 && subAllow(run, 'recover2')) {
+          return { id: 'sub_recover2', title: '复查', prompt: '医生问你，最近还听得见那些声音吗。', options: [
+            { id: 'sub_y9', label: '说听得见', desc: '人性 +8，继续治疗', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 8, 0, 100); return { tone: 'good', text: '医生点点头，把药量减了一半。' } } },
+            { id: 'sub_y10', label: '说没有了', desc: '人性 −5，省下时间', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity - 5, 0, 100); return { tone: 'bad', text: '你撒了谎，那些声音还在。' } } },
           ] }
         }
         if (run.age >= 28 && subAllow(run, 'corp')) {
@@ -38566,6 +38599,18 @@ function attrCapFor(run) {
 
       if (run.worldId === 'jianghu') {
         const hallKey = 'sub_hall_' + run.age
+        if (s.fame >= 95 && subAllow(run, 'leader')) {
+          return { id: 'sub_leader', title: '群雄等你开口', prompt: '你已经是武林盟主，各派都在等你说一句话。', options: [
+            { id: 'sub_j3', label: '召集群雄', desc: '名望 +5，财富 +30', resolve(next) { const t2 = subState(next); t2.fame = clamp(t2.fame + 5, 0, 100); next.wealth += 30; return { tone: 'great', text: '各派掌门都来了，坐在同一间厅里。' } } },
+            { id: 'sub_j4', label: '闭门谢客', desc: '心境 +5', resolve(next) { next.mood = clamp(next.mood + 5, 0, 100); return { tone: 'normal', text: '你把门关上，江湖上的事暂时与你无关。' } } },
+          ] }
+        }
+        if (s.fame >= 40 && s.fame < 60 && subAllow(run, 'bounty')) {
+          return { id: 'sub_bounty', title: '一单生意', prompt: '有人出钱请你办一件事。', options: [
+            { id: 'sub_j5', label: '接下', desc: '财富 +25，名望 +3', resolve(next) { const t2 = subState(next); next.wealth += 25; t2.fame = clamp(t2.fame + 3, 0, 100); return { tone: 'good', text: '你办得很干净，钱也拿得干净。' } } },
+            { id: 'sub_j6', label: '不接', desc: '名望 +1', resolve(next) { subState(next).fame = clamp(subState(next).fame + 1, 0, 100); return { tone: 'normal', text: '你摇了摇头，那人走了。' } } },
+          ] }
+        }
         if (run.age >= 30 && run.age % 20 === 10 && subAllow(run, hallKey)) {
           const key = hallKey
           run.flags[key] = true
@@ -40068,7 +40113,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.69.0';
+  const APP_VERSION = '1.70.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40154,7 +40199,7 @@ function attrCapFor(run) {
     } else if (run.worldId === 'magic') {
       rows.push(['学院分', s.house], ['宿敌', s.rival], ['反噬', s.backfire + ' 次'])
     } else if (run.worldId === 'cultivation') {
-      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao])
+      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'])
     } else if (run.worldId === 'jianghu') {
       rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'])
     }
@@ -40951,7 +40996,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.69.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.70.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
