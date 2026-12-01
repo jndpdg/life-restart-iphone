@@ -38431,6 +38431,13 @@ function attrCapFor(run) {
 
     function subTick(run) {
       const s = subState(run)
+      if (run.deathAge && run.worldId !== 'cultivation') {
+        const left = run.deathAge - run.age
+        if (left <= 8 && !run.flags.remainWarned) {
+          run.flags.remainWarned = true
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【余生】你算了一下，大概还有 ' + Math.max(0, left) + ' 年。' })
+        }
+      }
       if (run.worldId === 'wasteland') {
         s.water -= 1
         s.fuel -= Math.random() < 0.5 ? 1 : 0
@@ -38515,6 +38522,18 @@ function attrCapFor(run) {
             { id: 'sub_e2', label: '换丹药', desc: '健康 +10，贡献 −10', resolve(next) { const t2 = subState(next); if (t2.contribution >= 10) { t2.contribution -= 10; next.health = clamp(next.health + 10, 0, 100); return { tone: 'good', text: '丹药入口即化，旧伤轻了些。' } } return { tone: 'normal', text: '贡献不够，你只领到两颗寻常丹药。' } } },
           ] }
         }
+        const intentAges = [20, 50, 80]
+        for (let i = 0; i < intentAges.length; i += 1) {
+          if (run.age >= intentAges[i] && !run.flags['intent' + i]) {
+            run.flags['intent' + i] = true
+            return { id: 'sub_intent' + i, title: '一个念头', prompt: '修行到这一步，你心里冒出一个念头，它以后会一直在。', options: [
+              { id: 'intent_sword' + i, label: '剑', desc: '以剑证道：智力 +2', resolve(next) { subState(next).path = '剑'; next.attrs.int = (next.attrs.int || 0) + 2; return { tone: 'good', text: '你握紧了剑。' } } },
+              { id: 'intent_pill' + i, label: '丹', desc: '以丹养生：健康 +8', resolve(next) { subState(next).path = '丹'; next.health = clamp(next.health + 8, 0, 100); return { tone: 'good', text: '你守住了药炉。' } } },
+              { id: 'intent_talisman' + i, label: '符', desc: '以符通神：运气 +1', resolve(next) { subState(next).path = '符'; next.luck = (next.luck || 0) + 1; return { tone: 'good', text: '你在符纸上一笔到底。' } } },
+              { id: 'intent_array' + i, label: '阵', desc: '以阵护山：心境 +5', resolve(next) { subState(next).path = '阵'; next.mood = clamp(next.mood + 5, 0, 100); return { tone: 'good', text: '你把阵盘摆好，山门安静下来。' } } },
+            ] }
+          }
+        }
         if (run.age >= 80 && subAllow(run, 'longevity')) {
           return { id: 'sub_longevity', title: '延寿丹', prompt: '丹房有一炉延寿丹，要拿贡献换。', options: [
             { id: 'sub_l1', label: '换一炉', desc: '寿元 +400，贡献 −30', resolve(next) { const t2 = subState(next); if (t2.contribution >= 30) { t2.contribution -= 30; t2.life += 400; return { tone: 'good', text: '你多得了四百年。' } } return { tone: 'bad', text: '贡献不够，你只闻了闻药香。' } } },
@@ -38569,6 +38588,12 @@ function attrCapFor(run) {
             { id: 'sub_y2', label: '不装', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你把箱子推了回去。' } } },
           ] }
         }
+        if (s.humanity <= 45 && subAllow(run, 'glitch')) {
+          return { id: 'sub_glitch', title: '记忆错乱', prompt: '你忽然坐在二十年前的教室里，窗外的树和那天一模一样。', options: [
+            { id: 'sub_g1', label: '顺着记忆走', desc: '心境 +6，人性 −3', resolve(next) { const t2 = subState(next); next.mood = clamp(next.mood + 6, 0, 100); t2.humanity = clamp(t2.humanity - 3, 0, 100); return { tone: 'strange', text: '你在那间教室里坐了很久，醒来时天黑了。' } } },
+            { id: 'sub_g2', label: '掐自己一下', desc: '人性 +4', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 4, 0, 100); return { tone: 'normal', text: '疼。你回到现在。' } } },
+          ] }
+        }
         if (s.humanity <= 30 && subAllow(run, 'rescue')) {
           return { id: 'sub_rescue', title: '有人来敲门', prompt: '一个老熟人站在门口，说听说你最近不太对。', options: [
             { id: 'sub_r1', label: '跟他走', desc: '人性 +25，关系 +8', resolve(next) { const t2 = subState(next); t2.humanity = clamp(t2.humanity + 25, 0, 100); const rels = relEnsure(next); const f = rels.find(r => r.id === 'friend') || rels[0]; if (f) f.aff = clamp(f.aff + 8, 0, 100); return { tone: 'good', text: '他把你带到一间很安静的房子，住了很久。' } } },
@@ -38611,12 +38636,21 @@ function attrCapFor(run) {
             { id: 'sub_j6', label: '不接', desc: '名望 +1', resolve(next) { subState(next).fame = clamp(subState(next).fame + 1, 0, 100); return { tone: 'normal', text: '你摇了摇头，那人走了。' } } },
           ] }
         }
-        if (run.age >= 30 && run.age % 20 === 10 && subAllow(run, hallKey)) {
-          const key = hallKey
-          run.flags[key] = true
-          return { id: 'sub_hall_' + run.age, title: '武林大会', prompt: '十年一次的武林大会，江湖上有名有姓的都来了。', options: [
-            { id: 'sub_j1', label: '下场', desc: '名望大涨或受伤', resolve(next) { const t = subState(next); if (Math.random() < 0.5) { t.fame = clamp(t.fame + 20, 0, 100); return { tone: 'great', text: '你在台上赢了三场，台下记住了你的名字。' } } t.fame = clamp(t.fame + 4, 0, 100); next.health = clamp(next.health - 10, 0, 100); return { tone: 'bad', text: '你输了，还断了一根肋骨。' } } },
-            { id: 'sub_j2', label: '只在台下看', desc: '名望 +2', resolve(next) { subState(next).fame = clamp(subState(next).fame + 2, 0, 100); return { tone: 'normal', text: '你在人群里看完了整场。' } } },
+        const hallStage = s.hallStage || 0
+        const hallDue = hallStage === 0
+          ? (run.age >= 30 && run.age % 20 === 10)
+          : (hallStage < 3 && run.age >= (s.hallAt || 0))
+        if (hallDue && subAllow(run, 'hall_' + hallStage + '_' + run.age)) {
+          const roundName = hallStage === 0 ? '第一轮' : hallStage === 1 ? '半决赛' : '决赛'
+          return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: '十年一次的武林大会，台上已经叫到你的名字。', options: [
+            { id: 'sub_h_j1', label: '全力出手', desc: '赢了进下一轮', resolve(next) {
+              const t2 = subState(next)
+              if (Math.random() >= 0.55) { t2.hallStage = 3; t2.hallAt = null; next.health = clamp(next.health - 10, 0, 100); t2.fame = clamp(t2.fame + 4, 0, 100); return { tone: 'bad', text: '你在' + roundName + '输了，还挂了彩。' } }
+              if (hallStage >= 2) { t2.hallStage = 3; t2.hallAt = null; t2.fame = clamp(t2.fame + 30, 0, 100); return { tone: 'great', text: '你赢下了决赛，台下喊你的名字。' } }
+              t2.hallStage = hallStage + 1; t2.hallAt = next.age + 1; t2.fame = clamp(t2.fame + 8, 0, 100)
+              return { tone: 'good', text: '你过了' + roundName + '。' }
+            } },
+            { id: 'sub_h_j2', label: '留一手', desc: '名望 +2，直接退赛', resolve(next) { const t2 = subState(next); t2.hallStage = 3; t2.hallAt = null; t2.fame = clamp(t2.fame + 2, 0, 100); return { tone: 'normal', text: '你收了手，走下台。' } } },
           ] }
         }
       }
@@ -40113,7 +40147,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.70.0';
+  const APP_VERSION = '1.71.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40195,13 +40229,13 @@ function attrCapFor(run) {
     if (run.worldId === 'wasteland') {
       rows.push(['水', s.water + ' 天'], ['燃料', s.fuel + ' 桶'], ['铁锈镇', s.towns['铁锈镇']], ['绿洲', s.towns['绿洲']], ['高架城', s.towns['高架城']])
     } else if (run.worldId === 'cyber') {
-      rows.push(['义体', s.chrome + ' 件'], ['人性', s.humanity + ' / 100'], ['荒坂', s.corps['荒坂']], ['军用科技', s.corps['军用科技']], ['网监', s.corps['网监']])
+      rows.push(['义体', s.chrome + ' 件'], ['人性', s.humanity + ' / 100'], ['荒坂', s.corps['荒坂']], ['军用科技', s.corps['军用科技']], ['网监', s.corps['网监']], ['剩余', run.deathAge ? Math.max(0, run.deathAge - run.age) + ' 年' : '—'])
     } else if (run.worldId === 'magic') {
       rows.push(['学院分', s.house], ['宿敌', s.rival], ['反噬', s.backfire + ' 次'])
     } else if (run.worldId === 'cultivation') {
-      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'])
+      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'], ['路线', s.path || '未定'], ['念头', ((run.flags.intent0 ? 1 : 0) + (run.flags.intent1 ? 1 : 0) + (run.flags.intent2 ? 1 : 0)) + ' / 3'])
     } else if (run.worldId === 'jianghu') {
-      rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'])
+      rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'], ['武林大会', (s.hallStage ? (s.hallStage >= 3 ? '已结束' : '进行中') : '未开始')], ['剩余', run.deathAge ? Math.max(0, run.deathAge - run.age) + ' 年' : '—'])
     }
     if (!rows.length) return '<p class="panel-note">这个世界的专属状态还没做。</p>'
     return rows.map(row => '<div class="review-row"><div class="review-age">' + esc(String(row[0])) + '</div><div class="review-body"><p><b>' + esc(String(row[1])) + '</b></p></div></div>').join('')
@@ -40996,7 +41030,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.70.0 · 2026-12-01</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.71.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -42283,6 +42317,9 @@ function aiPortraitFor(run) {
         run.flags.relBonus = Math.round((avg - 50) / 8)
       }
     }
+    if (run.worldId === 'cultivation' && run.ending) {
+      state.record.pastMemory = { age: run.age, ending: run.ending.title, at: Date.now() }
+    }
     leaderboardAdd(run);
     metaEarn(run);
     if (run.flags && run.flags.daily) {
@@ -42361,6 +42398,11 @@ function aiPortraitFor(run) {
     const legacy = state.legacy;
     state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
     state.run.playMode = mode;
+    if (state.mode === 'solo' && state.draft.worldId === 'cultivation' && state.record.pastMemory) {
+      state.run.flags.pastMemory = state.record.pastMemory.ending
+      state.run.attrs.int = (state.run.attrs.int || 0) + 1
+      pushEntry(state.run, { kind: 'event', age: 0, tone: 'strange', text: '【前世】你梦见自己曾经「' + state.record.pastMemory.ending + '」，在 ' + state.record.pastMemory.age + ' 岁那年坐化。' })
+    }
     if (state.mode === 'daily') state.run.flags.daily = dailyKey();
     metaApply(state.run)
     state.rewindUsed = false
