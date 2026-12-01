@@ -33483,7 +33483,7 @@ function attrCapFor(run) {
       if (!pool || !pool.length) return null
       const recent = run.recentTexts || []
       const fresh = pool.filter(item => item && item.text && !recent.includes(item.text))
-      return pick(fresh.length ? fresh : pool)
+      return fresh.length ? pick(fresh) : null
     }
 
     function fillerExtras(worldId) {
@@ -33500,7 +33500,7 @@ function attrCapFor(run) {
       let fresh = pool.filter(text => !used.includes(text))
       if (!fresh.length) {
         // 长寿命世界（修仙几千年）会整池用完：只保留最近用过的十几句，别立刻循环
-        used = used.slice(-30)
+        used = used.slice(-300)
         fresh = pool.filter(text => !used.includes(text))
       }
       if (!fresh.length) fresh = pool.slice()
@@ -33851,6 +33851,11 @@ function attrCapFor(run) {
       }
       const subNode = subChoice(run)
       if (subNode) { run.pendingChoice = pendingFromNode(subNode); return run.pendingChoice }
+      const modernNext = msNext(run)
+      if (modernNext) {
+        run.pendingChoice = pendingFromNode(modernNext)
+        return run.pendingChoice
+      }
       const storyNode = relStoryChoice(run)
       if (storyNode) { run.pendingChoice = pendingFromNode(storyNode); return run.pendingChoice }
       const confessNode = confessChoice(run)
@@ -33866,11 +33871,7 @@ function attrCapFor(run) {
         run.pendingChoice = pendingFromNode(stxNode)
         return run.pendingChoice
       }
-      const modernNext = msNext(run)
-      if (modernNext) {
-        run.pendingChoice = pendingFromNode(modernNext)
-        return run.pendingChoice
-      }
+
       const lastChoiceAge = Number(run.flags.lastChoiceAge)
       const sinceLastChoice = Number.isFinite(lastChoiceAge) ? run.age - lastChoiceAge : 99
       if (sinceLastChoice < choiceGapFor(run)) return null
@@ -36765,9 +36766,15 @@ function attrCapFor(run) {
     }
 
     function pushEntry(run, entry) {
+      // 同一句话 8 年内不重复（长寿命世界最容易踩到）
+      if (entry && entry.text) {
+        const age = entry.age == null ? (run.age || 0) : entry.age
+        const repeated = (run.log || []).some(item => item && item.text === entry.text && Math.abs((item.age || 0) - age) <= 8)
+        if (repeated) return
+      }
       const span = entry.kind === 'event' && (run.lastYears || 1) > 1 ? run.lastYears : null
       run.log = run.log.concat({ ...entry, span, id: run.seq })
-      if (entry.text) run.recentTexts = (run.recentTexts || []).concat(entry.text).slice(-40)
+      if (entry.text) run.recentTexts = (run.recentTexts || []).concat(entry.text).slice(-120)
       if (entry.text && entry.kind === 'event' && !entry.isChoice) {
         const textCounts = run.flags._textCounts || {}
         textCounts[entry.text] = (textCounts[entry.text] || 0) + 1
@@ -37256,7 +37263,8 @@ function attrCapFor(run) {
       }
 
       if (source === 'quiet') {
-        const baseQuiet = world.quiet[run.stage] || world.quiet.child || []
+        const rawQuiet = world.quiet[run.stage] || world.quiet.child || []
+        const baseQuiet = rawQuiet.map(item => (typeof item === 'string' ? { text: item, effects: { mood: 1 } } : item))
         const extras = fillerExtras(world.id)
           .map(text => ({ text, effects: { mood: 1 } }))
         const pool = baseQuiet.concat(extras)
@@ -38207,13 +38215,13 @@ function attrCapFor(run) {
       if (age >= 3 && age < 6 && !msSchoolAt(ms, 'kindergarten')) {
         return msChoice('ms_kindergarten', '幼儿园：去哪儿', '三岁了。家门口的幼儿园、区里的示范园、还有一家双语园，价钱差得很远。', msSchoolOptions(run, 'kindergarten'))
       }
-      if (age >= 5 && age < 7 && !msSchoolAt(ms, 'primary')) {
+      if (age >= 5 && age < 11 && !msSchoolAt(ms, 'primary')) {
         return msChoice('ms_primary', '小学：选哪一所', '报名表交上去之前，你还有一次选择的机会。', msSchoolOptions(run, 'primary'))
       }
-      if (age >= 11 && age < 13 && !msSchoolAt(ms, 'middle')) {
+      if (age >= 11 && age < 17 && !msSchoolAt(ms, 'middle')) {
         return msChoice('ms_middle', '初中：学区还是择校', '小学的成绩单出来了，附近的初中和市里的实验中学都能去，后者要交钱。', msSchoolOptions(run, 'middle'))
       }
-      if (age >= 14 && age < 15 && !msSchoolAt(ms, 'high')) {
+      if (age >= 14 && age < 19 && !msSchoolAt(ms, 'high')) {
         const zk = msProjectZhongkao(run)
         const tiers = SCHOOL_TIERS.high.filter(tier => zk >= (tier.minScore || 0))
         const options = tiers.map(tier => ({
@@ -38236,14 +38244,14 @@ function attrCapFor(run) {
         }))
         return msChoice('ms_high', '中考志愿：三加一加二的门槛', '估分 ' + zk + '。分数决定了你能进哪一档高中，也决定了后面的路。', options)
       }
-      if (age >= 15 && age < 16 && !ms.done.orientation) {
+      if (age >= 15 && age < 20 && !ms.done.orientation) {
         return msChoice('ms_orientation', '你开始知道自己喜欢什么样的人', '这件事没人教你，但你早晚要自己回答。', [
           { id: 'or_hetero', label: '喜欢异性', desc: '以后会找异性伴侣', resolve(next) { const m = msEnsure(next); m.done.orientation = true; m.orientation = 'hetero'; return { tone: 'normal', text: '你发现自己会多看异性一眼。那种感觉说不清，但很确定。', effects: { mood: 4, flags: { orientation: '异性' } } } } },
           { id: 'or_homo', label: '喜欢同性', desc: '以后会找同性伴侣', resolve(next) { const m = msEnsure(next); m.done.orientation = true; m.orientation = 'homo'; return { tone: 'normal', text: '你发现自己会多看同性一眼。你花了一段时间才承认这件事，承认之后反而轻松了。', effects: { mood: 3, int: 1, flags: { orientation: '同性' } } } } },
           { id: 'or_bi', label: '都可以', desc: '喜欢的是人，不是性别', resolve(next) { const m = msEnsure(next); m.done.orientation = true; m.orientation = 'bi'; return { tone: 'good', text: '你觉得自己喜欢的是具体的人，性别只是那个人身上很小的一部分。', effects: { mood: 5, looks: 1, flags: { orientation: '都可以' } } } } },
         ])
       }
-      if (age >= 16 && age < 17 && !ms.done.subjects && (run.flags.path === 'academic')) {
+      if (age >= 16 && age < 21 && !ms.done.subjects && (run.flags.path === 'academic')) {
         const options = SUBJECT_COMBOS.map(combo => ({
           id: 'sub_' + combo.id,
           label: combo.label,
@@ -38261,7 +38269,7 @@ function attrCapFor(run) {
         }))
         return msChoice('ms_subjects', '高中选科：三加一加二', '语数外必考；先在物理和历史里选一门，再从化学、生物、政治、地理里选两门。', options)
       }
-      if (age >= 17 && age < 18 && !ms.done.major) {
+      if (age >= 17 && age < 22 && !ms.done.major) {
         const subjects = ms.subjects || { primary: '物理', secondary: [] }
         const gaokao = msGaokaoScore(run)
         const eligible = MAJORS.filter(item => msMajorEligible(item, subjects, gaokao))
@@ -38393,6 +38401,7 @@ function attrCapFor(run) {
         if (s.mine == null) s.mine = 0
         if (s.mineQ == null) s.mineQ = 1
         if (s.disciples == null) s.disciples = 0
+        if (!Array.isArray(s.specs)) s.specs = []
         if (!s.buildings) s.buildings = {}
         if (s.hallWins == null) s.hallWins = 0
         if (s.hallLosses == null) s.hallLosses = 0
@@ -38458,10 +38467,14 @@ function attrCapFor(run) {
             }
           }
         }
-        if (s.disciples > 0) {
-          s.contribution += s.disciples * 2
-          run.wealth += s.disciples * 5
-        }
+        (s.specs || []).forEach(spec => {
+          if (spec === '管理') { s.contribution += 2; run.wealth += 5 }
+          else if (spec === '炼丹') run.health = clamp(run.health + 1, 0, 100)
+          else if (spec === '剑术') run.mood = clamp(run.mood + 1, 0, 100)
+          if ((spec === '炼丹' && s.buildings.danfang) || (spec === '剑术' && s.buildings.wuchang) || (spec === '管理' && s.buildings.cangjing)) {
+            s.contribution += 1
+          }
+        })
         if (s.buildings && s.buildings.danfang) run.health = clamp(run.health + 1, 0, 100)
         if (s.buildings && s.buildings.wuchang) run.mood = clamp(run.mood + 1, 0, 100)
         if (s.buildings && s.buildings.cangjing && run.age % 6 === 0) run.attrs.int = (run.attrs.int || 0) + 1
@@ -38531,14 +38544,14 @@ function attrCapFor(run) {
         if (s.triCount == null) s.triCount = 0
         if (run.age >= 60 && s.triCount < 3 && subAllow(run, triKey) && (s.triCount += 1)) {
           return { id: 'sub_triangle', title: '三者之间', prompt: '灵石、寿元、修为，你想拿哪个换哪个。', options: [
-            { id: 'sub_tr1', label: '灵石换寿元', desc: '财富 −80，寿元 +120', resolve(next) { const t2 = subState(next); if (next.wealth >= 80) { next.wealth -= 80; t2.life += 120; return { tone: 'good', text: '你把灵石都换成了延寿的东西。' } } return { tone: 'bad', text: '你的灵石不够。' } } },
-            { id: 'sub_tr2', label: '寿元换修为', desc: '寿元 −150，智力 +3', resolve(next) { const t2 = subState(next); if (t2.life > 200) { t2.life -= 150; next.attrs.int = (next.attrs.int || 0) + 3; return { tone: 'good', text: '你烧掉一段寿元，换来一次顿悟。' } } return { tone: 'bad', text: '你的寿元不够烧。' } } },
-            { id: 'sub_tr3', label: '贡献换灵石', desc: '贡献 −20，财富 +60', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.wealth += 60; return { tone: 'normal', text: '你把贡献兑成了灵石。' } } return { tone: 'bad', text: '贡献不够。' } } },
+            { id: 'sub_tr1', label: '灵石换寿元', desc: '财富 −80，寿元 +120', resolve(next) { const t2 = subState(next); if (next.wealth >= 80) { next.wealth -= 80; t2.life += Math.round(120 * 0.95); return { tone: 'good', text: '你把灵石都换成了延寿的东西。' } } return { tone: 'bad', text: '你的灵石不够。' } } },
+            { id: 'sub_tr2', label: '寿元换修为', desc: '寿元 −150，智力 +3', resolve(next) { const t2 = subState(next); if (t2.life > 200) { t2.life -= Math.round(150 / 0.95); next.attrs.int = (next.attrs.int || 0) + 3; return { tone: 'good', text: '你烧掉一段寿元，换来一次顿悟。' } } return { tone: 'bad', text: '你的寿元不够烧。' } } },
+            { id: 'sub_tr3', label: '贡献换灵石', desc: '贡献 −20，财富 +60', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.wealth += Math.round(60 * 0.95); return { tone: 'normal', text: '你把贡献兑成了灵石。' } } return { tone: 'bad', text: '贡献不够。' } } },
           ] }
         }
         if (run.age >= 45 && s.contribution >= 40 && s.disciples < 3 && subAllow(run, 'recruit')) {
           return { id: 'sub_recruit', title: '收徒', prompt: '有人在门外跪了三天，想拜你为师。', options: [
-            { id: 'sub_rc1', label: '收下', desc: '贡献 −40，弟子 +1（每年产贡献）', resolve(next) { const t2 = subState(next); t2.contribution -= 40; t2.disciples += 1; return { tone: 'good', text: '你给他取了名字，从此有人替你跑腿。' } } },
+            { id: 'sub_rc1', label: '收下', desc: '贡献 −40，弟子 +1（每年产贡献）', resolve(next) { const t2 = subState(next); t2.contribution -= 40; t2.disciples += 1; const specs = ['管理', '炼丹', '剑术']; const spec = specs[Math.floor(Math.random() * specs.length)]; if (!Array.isArray(t2.specs)) t2.specs = []; t2.specs.push(spec); return { tone: 'good', text: '你给他取了名字。这孩子擅长' + spec + '。' } } },
             { id: 'sub_rc2', label: '不收', desc: '贡献 +5', resolve(next) { subState(next).contribution += 5; return { tone: 'normal', text: '你让他回去。' } } },
           ] }
         }
@@ -38686,10 +38699,12 @@ function attrCapFor(run) {
         const hallStage = s.hallStage || 0
         const hallDue = hallStage === 0
           ? (run.age >= 30 && run.age % 20 === 10)
-          : (hallStage < 3 && run.age >= (s.hallAt || 0))
+          : (hallStage < 5 && run.age >= (s.hallAt || 0))
         if (hallDue && subAllow(run, 'hall_' + hallStage + '_' + run.age)) {
-          const roundName = hallStage === 0 ? '第一轮' : hallStage === 1 ? '半决赛' : '决赛'
-          return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: '十年一次的武林大会，台上已经叫到你的名字。', options: [
+          const roundName = hallStage < 3 ? ('小组赛第 ' + (hallStage + 1) + ' 场') : hallStage === 3 ? '半决赛' : '决赛'
+          const foes = ['峨眉弟子', '青城剑客', '关外刀客', '江南游侠', '少林武僧']
+          const foe = foes[(hallStage + Math.floor(Math.random() * 3)) % foes.length]
+          return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: '十年一次的武林大会，' + roundName + '，这一场对上的是' + foe + '。', options: [
             { id: 'sub_h_j1', label: '全力出手', desc: '赢了进下一轮', resolve(next) {
               const t2 = subState(next)
               const win = Math.random() < 0.58
@@ -38705,15 +38720,20 @@ function attrCapFor(run) {
                 t2.hallStage = 3; t2.hallAt = null
                 return { tone: 'bad', text: '你两败出局，在台下看完了剩下的比赛。' }
               }
-              if (hallStage >= 2) {
-                t2.hallStage = 3; t2.hallAt = null
-                if (t2.hallWins >= 2) { t2.fame = clamp(t2.fame + 30, 0, 100); return { tone: 'great', text: '三轮下来你赢了两场，名次很好。' } }
-                if (t2.hallLosses === 1) { t2.hallRevive = true; return { tone: 'normal', text: '你只输了一场，还有一场复活赛可以争第三。' } }
+              if (hallStage === 2) {
+                // 小组赛打完：两胜以上进淘汰赛，否则淘汰
+                if (t2.hallWins >= 2) { t2.hallStage = 3; t2.hallAt = next.age + 1; return { tone: 'good', text: '小组赛两胜，你进了淘汰赛。' } }
+                t2.hallStage = 5; t2.hallAt = null
                 t2.fame = clamp(t2.fame + 8, 0, 100)
-                return { tone: 'normal', text: '三轮打完，你拿了个中游的名次。' }
+                return { tone: 'normal', text: '小组赛没能出线，你拿了个中游名次。' }
+              }
+              if (hallStage === 4) {
+                t2.hallStage = 5; t2.hallAt = null
+                t2.fame = clamp(t2.fame + 35, 0, 100)
+                return { tone: 'great', text: '你赢下决赛，成了这届武林大会的魁首。' }
               }
               t2.hallStage = hallStage + 1; t2.hallAt = next.age + 1
-              return { tone: win ? 'good' : 'bad', text: win ? '你赢了' + roundName + '。' : '你输掉' + roundName + '，进了败者组。' }
+              return { tone: win ? 'good' : 'bad', text: win ? '你赢了' + roundName + '。' : '你输掉' + roundName + '，掉了下去。' }
             } },
             { id: 'sub_h_j2', label: '留一手', desc: '名望 +2，直接退赛', resolve(next) { const t2 = subState(next); t2.hallStage = 3; t2.hallAt = null; t2.fame = clamp(t2.fame + 2, 0, 100); return { tone: 'normal', text: '你收了手，走下台。' } } },
           ] }
@@ -40212,7 +40232,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.73.0';
+  const APP_VERSION = '1.74.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40298,7 +40318,7 @@ function attrCapFor(run) {
     } else if (run.worldId === 'magic') {
       rows.push(['学院分', s.house], ['宿敌', s.rival], ['反噬', s.backfire + ' 次'])
     } else if (run.worldId === 'cultivation') {
-      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'], ['路线', s.path || '未定'], ['念头', ((run.flags.intent0 ? 1 : 0) + (run.flags.intent1 ? 1 : 0) + (run.flags.intent2 ? 1 : 0)) + ' / 3'])
+      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'], ['路线', s.path || '未定'], ['念头', ((run.flags.intent0 ? 1 : 0) + (run.flags.intent1 ? 1 : 0) + (run.flags.intent2 ? 1 : 0)) + ' / 3'], ['弟子', (s.specs || []).length ? (s.specs || []).join('、') : '无'], ['循环', '贡献 → 建筑/弟子 → 灵石·寿元 → 贡献'])
     } else if (run.worldId === 'jianghu') {
       rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'], ['武林大会', (s.hallStage ? (s.hallStage >= 3 ? '已结束' : '进行中') : '未开始')], ['剩余', run.deathAge ? Math.max(0, run.deathAge - run.age) + ' 年' : '—'])
     }
@@ -41095,7 +41115,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.73.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.74.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
