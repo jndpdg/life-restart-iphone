@@ -38412,6 +38412,9 @@ function attrCapFor(run) {
         if (s.dao == null) s.dao = 0
         if (s.life == null) s.life = 1200
         if (s.mine == null) s.mine = 0
+        if (s.mineQ == null) s.mineQ = 1
+        if (s.disciples == null) s.disciples = 0
+        if (!s.buildings) s.buildings = {}
         if (s.hallWins == null) s.hallWins = 0
         if (s.hallLosses == null) s.hallLosses = 0
         if (s.sect == null) s.sect = '散修'
@@ -38464,10 +38467,25 @@ function attrCapFor(run) {
       if (run.worldId === 'cultivation') {
         s.contribution += 1 + (s.sect === '散修' ? 0 : 1)
         if (s.mine) {
-          s.contribution += 1
-          run.wealth += 12
-          if (Math.random() < 0.05) pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【灵矿】今年矿脉出得很好，灵石堆在库房里。' })
+          if (s.mineQ === 2) {
+            if (Math.random() < 0.04) { s.mineQ = 0; pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【灵矿】枯了的矿脉又渗出了一点灵石。' }) }
+          } else {
+            s.contribution += 1
+            run.wealth += s.mineQ === 1 ? 18 : 8
+            if (Math.random() < 0.03) {
+              if (s.mineQ === 1) s.mineQ = 0
+              else s.mineQ = 2
+              pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【灵矿】矿脉变了，' + (s.mineQ === 2 ? '灵石越挖越少。' : '品位不如从前了。') })
+            }
+          }
         }
+        if (s.disciples > 0) {
+          s.contribution += s.disciples * 2
+          run.wealth += s.disciples * 5
+        }
+        if (s.buildings && s.buildings.danfang) run.health = clamp(run.health + 1, 0, 100)
+        if (s.buildings && s.buildings.wuchang) run.mood = clamp(run.mood + 1, 0, 100)
+        if (s.buildings && s.buildings.cangjing && run.age % 6 === 0) run.attrs.int = (run.attrs.int || 0) + 1
         if (run.age % 5 === 0) s.life -= 1
         if (s.life <= 0) {
           run.health = 0
@@ -38530,6 +38548,28 @@ function attrCapFor(run) {
             { id: 'sub_e2', label: '换丹药', desc: '健康 +10，贡献 −10', resolve(next) { const t2 = subState(next); if (t2.contribution >= 10) { t2.contribution -= 10; next.health = clamp(next.health + 10, 0, 100); return { tone: 'good', text: '丹药入口即化，旧伤轻了些。' } } return { tone: 'normal', text: '贡献不够，你只领到两颗寻常丹药。' } } },
           ] }
         }
+        const triKey = 'triangle_' + Math.floor(run.age / 30)
+        if (s.triCount == null) s.triCount = 0
+        if (run.age >= 60 && s.triCount < 3 && subAllow(run, triKey) && (s.triCount += 1)) {
+          return { id: 'sub_triangle', title: '三者之间', prompt: '灵石、寿元、修为，你想拿哪个换哪个。', options: [
+            { id: 'sub_tr1', label: '灵石换寿元', desc: '财富 −80，寿元 +120', resolve(next) { const t2 = subState(next); if (next.wealth >= 80) { next.wealth -= 80; t2.life += 120; return { tone: 'good', text: '你把灵石都换成了延寿的东西。' } } return { tone: 'bad', text: '你的灵石不够。' } } },
+            { id: 'sub_tr2', label: '寿元换修为', desc: '寿元 −150，智力 +3', resolve(next) { const t2 = subState(next); if (t2.life > 200) { t2.life -= 150; next.attrs.int = (next.attrs.int || 0) + 3; return { tone: 'good', text: '你烧掉一段寿元，换来一次顿悟。' } } return { tone: 'bad', text: '你的寿元不够烧。' } } },
+            { id: 'sub_tr3', label: '贡献换灵石', desc: '贡献 −20，财富 +60', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.wealth += 60; return { tone: 'normal', text: '你把贡献兑成了灵石。' } } return { tone: 'bad', text: '贡献不够。' } } },
+          ] }
+        }
+        if (run.age >= 45 && s.contribution >= 40 && s.disciples < 3 && subAllow(run, 'recruit')) {
+          return { id: 'sub_recruit', title: '收徒', prompt: '有人在门外跪了三天，想拜你为师。', options: [
+            { id: 'sub_rc1', label: '收下', desc: '贡献 −40，弟子 +1（每年产贡献）', resolve(next) { const t2 = subState(next); t2.contribution -= 40; t2.disciples += 1; return { tone: 'good', text: '你给他取了名字，从此有人替你跑腿。' } } },
+            { id: 'sub_rc2', label: '不收', desc: '贡献 +5', resolve(next) { subState(next).contribution += 5; return { tone: 'normal', text: '你让他回去。' } } },
+          ] }
+        }
+        if (run.age >= 50 && !s.buildings.any && s.contribution >= 50 && subAllow(run, 'build')) {
+          return { id: 'sub_build', title: '宗门建设', prompt: '宗门有一块空地，可以建一样东西。', options: [
+            { id: 'sub_bd1', label: '丹房', desc: '贡献 −50，每年健康 +1', resolve(next) { const t2 = subState(next); t2.contribution -= 50; t2.buildings.danfang = true; t2.buildings.any = true; return { tone: 'good', text: '丹房立起来了，药香常年不散。' } } },
+            { id: 'sub_bd2', label: '演武场', desc: '贡献 −50，每年心境 +1', resolve(next) { const t2 = subState(next); t2.contribution -= 50; t2.buildings.wuchang = true; t2.buildings.any = true; return { tone: 'good', text: '演武场建好了，弟子每天在那里喊。' } } },
+            { id: 'sub_bd3', label: '藏经阁', desc: '贡献 −50，每 6 年智力 +1', resolve(next) { const t2 = subState(next); t2.contribution -= 50; t2.buildings.cangjing = true; t2.buildings.any = true; return { tone: 'good', text: '藏经阁加了第三层，旧书重新排过。' } } },
+          ] }
+        }
         if (run.flags.fragment === 'mine' && subAllow(run, 'frag_mine')) {
           return { id: 'sub_frag_mine', title: '记忆里的矿脉', prompt: '你记得一条矿脉的位置，上辈子没来得及去。', options: [
             { id: 'sub_fm1', label: '去找', desc: '直接得到一座灵矿', resolve(next) { subState(next).mine = 1; return { tone: 'great', text: '你在记忆里的位置挖到了灵石。' } } },
@@ -38572,7 +38612,9 @@ function attrCapFor(run) {
             { id: 'sub_e4', label: '留下', desc: '贡献 +15', resolve(next) { const t2 = subState(next); t2.contribution += 15; return { tone: 'normal', text: '你留了下来，把这件事咽进肚子里。' } } },
           ] }
         }
-        if (run.age >= 22 && run.age % 12 === 2 && subAllow(run, breakKey)) {
+        const breakAllowed = (s.breakCount || 0) < 8
+        if (breakAllowed && run.age >= 22 && run.age % 12 === 2 && subAllow(run, breakKey)) {
+          s.breakCount = (s.breakCount || 0) + 1
           const key = breakKey
           run.flags[key] = true
           return { id: 'sub_break_' + run.age, title: '冲关', prompt: '修为到了瓶颈，前面是一道槛。', options: [
@@ -38656,6 +38698,12 @@ function attrCapFor(run) {
             { id: 'sub_j6', label: '不接', desc: '名望 +1', resolve(next) { subState(next).fame = clamp(subState(next).fame + 1, 0, 100); return { tone: 'normal', text: '你摇了摇头，那人走了。' } } },
           ] }
         }
+        if (s.hallRevive && !s.hallRevived) {
+          return { id: 'sub_revive', title: '复活赛', prompt: '败者组的最后一场，赢了就是第三。', options: [
+            { id: 'sub_rv1', label: '打', desc: '赢了名望 +15', resolve(next) { const t2 = subState(next); t2.hallRevived = true; t2.hallRevive = false; if (Math.random() < 0.55) { t2.fame = clamp(t2.fame + 15, 0, 100); return { tone: 'good', text: '你赢了复活赛，拿了第三。' } } next.health = clamp(next.health - 8, 0, 100); return { tone: 'bad', text: '你输了，但至少站到了最后。' } } },
+            { id: 'sub_rv2', label: '弃权', desc: '名望 +2', resolve(next) { const t2 = subState(next); t2.hallRevived = true; t2.hallRevive = false; t2.fame = clamp(t2.fame + 2, 0, 100); return { tone: 'normal', text: '你放弃了复活赛。' } } },
+          ] }
+        }
         const hallStage = s.hallStage || 0
         const hallDue = hallStage === 0
           ? (run.age >= 30 && run.age % 20 === 10)
@@ -38681,6 +38729,7 @@ function attrCapFor(run) {
               if (hallStage >= 2) {
                 t2.hallStage = 3; t2.hallAt = null
                 if (t2.hallWins >= 2) { t2.fame = clamp(t2.fame + 30, 0, 100); return { tone: 'great', text: '三轮下来你赢了两场，名次很好。' } }
+                if (t2.hallLosses === 1) { t2.hallRevive = true; return { tone: 'normal', text: '你只输了一场，还有一场复活赛可以争第三。' } }
                 t2.fame = clamp(t2.fame + 8, 0, 100)
                 return { tone: 'normal', text: '三轮打完，你拿了个中游的名次。' }
               }
@@ -40184,7 +40233,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.72.0';
+  const APP_VERSION = '1.73.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -41067,7 +41116,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.72.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.73.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
