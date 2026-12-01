@@ -38411,6 +38411,9 @@ function attrCapFor(run) {
       if (run.worldId === 'cultivation') {
         if (s.dao == null) s.dao = 0
         if (s.life == null) s.life = 1200
+        if (s.mine == null) s.mine = 0
+        if (s.hallWins == null) s.hallWins = 0
+        if (s.hallLosses == null) s.hallLosses = 0
         if (s.sect == null) s.sect = '散修'
         if (s.contribution == null) s.contribution = 0
       }
@@ -38460,6 +38463,11 @@ function attrCapFor(run) {
       }
       if (run.worldId === 'cultivation') {
         s.contribution += 1 + (s.sect === '散修' ? 0 : 1)
+        if (s.mine) {
+          s.contribution += 1
+          run.wealth += 12
+          if (Math.random() < 0.05) pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【灵矿】今年矿脉出得很好，灵石堆在库房里。' })
+        }
         if (run.age % 5 === 0) s.life -= 1
         if (s.life <= 0) {
           run.health = 0
@@ -38522,6 +38530,18 @@ function attrCapFor(run) {
             { id: 'sub_e2', label: '换丹药', desc: '健康 +10，贡献 −10', resolve(next) { const t2 = subState(next); if (t2.contribution >= 10) { t2.contribution -= 10; next.health = clamp(next.health + 10, 0, 100); return { tone: 'good', text: '丹药入口即化，旧伤轻了些。' } } return { tone: 'normal', text: '贡献不够，你只领到两颗寻常丹药。' } } },
           ] }
         }
+        if (run.flags.fragment === 'mine' && subAllow(run, 'frag_mine')) {
+          return { id: 'sub_frag_mine', title: '记忆里的矿脉', prompt: '你记得一条矿脉的位置，上辈子没来得及去。', options: [
+            { id: 'sub_fm1', label: '去找', desc: '直接得到一座灵矿', resolve(next) { subState(next).mine = 1; return { tone: 'great', text: '你在记忆里的位置挖到了灵石。' } } },
+            { id: 'sub_fm2', label: '不去了', desc: '心境 +3', resolve(next) { next.mood = clamp(next.mood + 3, 0, 100); return { tone: 'normal', text: '你把这个念头放下了。' } } },
+          ] }
+        }
+        if (run.age >= 35 && !run.flags.fragment && subAllow(run, 'mine_buy')) {
+          return { id: 'sub_mine', title: '一处灵矿', prompt: '有人要出手一处小灵矿，价钱不低。', options: [
+            { id: 'sub_mi1', label: '买下', desc: '财富 −60，每年出灵石', resolve(next) { if (next.wealth >= 60) { next.wealth -= 60; subState(next).mine = 1; return { tone: 'good', text: '你签了契，灵矿归你了。' } } return { tone: 'bad', text: '你钱不够，只能看着别人买走。' } } },
+            { id: 'sub_mi2', label: '不买', desc: '留着钱', resolve(next) { return { tone: 'normal', text: '你摇了摇头。' } } },
+          ] }
+        }
         const intentAges = [20, 50, 80]
         for (let i = 0; i < intentAges.length; i += 1) {
           if (run.age >= intentAges[i] && !run.flags['intent' + i]) {
@@ -38536,7 +38556,7 @@ function attrCapFor(run) {
         }
         if (run.age >= 80 && subAllow(run, 'longevity')) {
           return { id: 'sub_longevity', title: '延寿丹', prompt: '丹房有一炉延寿丹，要拿贡献换。', options: [
-            { id: 'sub_l1', label: '换一炉', desc: '寿元 +400，贡献 −30', resolve(next) { const t2 = subState(next); if (t2.contribution >= 30) { t2.contribution -= 30; t2.life += 400; return { tone: 'good', text: '你多得了四百年。' } } return { tone: 'bad', text: '贡献不够，你只闻了闻药香。' } } },
+            { id: 'sub_l1', label: '换一炉', desc: '寿元 +400，贡献 −30', resolve(next) { const t2 = subState(next); const costL = t2.mine ? 20 : 30; if (t2.contribution >= costL) { t2.contribution -= costL; t2.life += 400; return { tone: 'good', text: '你多得了四百年。' } } return { tone: 'bad', text: '贡献不够，你只闻了闻药香。' } } },
             { id: 'sub_l2', label: '不换', desc: '留着贡献', resolve(next) { return { tone: 'normal', text: '你把这事放下了。' } } },
           ] }
         }
@@ -38645,10 +38665,27 @@ function attrCapFor(run) {
           return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: '十年一次的武林大会，台上已经叫到你的名字。', options: [
             { id: 'sub_h_j1', label: '全力出手', desc: '赢了进下一轮', resolve(next) {
               const t2 = subState(next)
-              if (Math.random() >= 0.55) { t2.hallStage = 3; t2.hallAt = null; next.health = clamp(next.health - 10, 0, 100); t2.fame = clamp(t2.fame + 4, 0, 100); return { tone: 'bad', text: '你在' + roundName + '输了，还挂了彩。' } }
-              if (hallStage >= 2) { t2.hallStage = 3; t2.hallAt = null; t2.fame = clamp(t2.fame + 30, 0, 100); return { tone: 'great', text: '你赢下了决赛，台下喊你的名字。' } }
-              t2.hallStage = hallStage + 1; t2.hallAt = next.age + 1; t2.fame = clamp(t2.fame + 8, 0, 100)
-              return { tone: 'good', text: '你过了' + roundName + '。' }
+              const win = Math.random() < 0.58
+              if (win) {
+                t2.hallWins += 1
+                t2.fame = clamp(t2.fame + 6, 0, 100)
+              } else {
+                t2.hallLosses += 1
+                next.health = clamp(next.health - 8, 0, 100)
+              }
+              // 双败：两败淘汰；三轮打完按胜负结算
+              if (t2.hallLosses >= 2) {
+                t2.hallStage = 3; t2.hallAt = null
+                return { tone: 'bad', text: '你两败出局，在台下看完了剩下的比赛。' }
+              }
+              if (hallStage >= 2) {
+                t2.hallStage = 3; t2.hallAt = null
+                if (t2.hallWins >= 2) { t2.fame = clamp(t2.fame + 30, 0, 100); return { tone: 'great', text: '三轮下来你赢了两场，名次很好。' } }
+                t2.fame = clamp(t2.fame + 8, 0, 100)
+                return { tone: 'normal', text: '三轮打完，你拿了个中游的名次。' }
+              }
+              t2.hallStage = hallStage + 1; t2.hallAt = next.age + 1
+              return { tone: win ? 'good' : 'bad', text: win ? '你赢了' + roundName + '。' : '你输掉' + roundName + '，进了败者组。' }
             } },
             { id: 'sub_h_j2', label: '留一手', desc: '名望 +2，直接退赛', resolve(next) { const t2 = subState(next); t2.hallStage = 3; t2.hallAt = null; t2.fame = clamp(t2.fame + 2, 0, 100); return { tone: 'normal', text: '你收了手，走下台。' } } },
           ] }
@@ -40147,7 +40184,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.71.0';
+  const APP_VERSION = '1.72.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -41030,7 +41067,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.71.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.72.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -42318,7 +42355,18 @@ function aiPortraitFor(run) {
       }
     }
     if (run.worldId === 'cultivation' && run.ending) {
-      state.record.pastMemory = { age: run.age, ending: run.ending.title, at: Date.now() }
+      const attrs = run.attrs || {}
+      const score = run.ending.score || 0
+      const tier = score >= 700 ? 'flash' : score >= 450 ? 'clear' : 'blur'
+      const fragments = ['mine', 'sword', 'pill', 'friend', 'enemy']
+      state.record.pastMemory = {
+        age: run.age,
+        ending: run.ending.title,
+        attrs: { looks: attrs.looks || 0, int: attrs.int || 0, body: attrs.body || 0, family: attrs.family || 0 },
+        fragment: fragments[Math.floor(Math.random() * fragments.length)],
+        tier,
+        at: Date.now(),
+      }
     }
     leaderboardAdd(run);
     metaEarn(run);
@@ -42399,9 +42447,19 @@ function aiPortraitFor(run) {
     state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
     state.run.playMode = mode;
     if (state.mode === 'solo' && state.draft.worldId === 'cultivation' && state.record.pastMemory) {
-      state.run.flags.pastMemory = state.record.pastMemory.ending
-      state.run.attrs.int = (state.run.attrs.int || 0) + 1
-      pushEntry(state.run, { kind: 'event', age: 0, tone: 'strange', text: '【前世】你梦见自己曾经「' + state.record.pastMemory.ending + '」，在 ' + state.record.pastMemory.age + ' 岁那年坐化。' })
+      const pm = state.record.pastMemory
+      state.run.flags.pastMemory = pm.ending
+      state.run.flags.fragment = pm.fragment || 'mine'
+      state.run.flags.memoryTier = pm.tier || 'blur'
+      // 全属性继承：前世属性的 1/6，向上取整，最多 +3
+      ;['looks', 'int', 'body', 'family'].forEach(key => {
+        const carry = Math.min(3, Math.ceil(((pm.attrs && pm.attrs[key]) || 0) / 6))
+        state.run.attrs[key] = (state.run.attrs[key] || 0) + carry
+      })
+      const fragText = { mine: '一条灵矿的位置', sword: '一处剑冢的入口', pill: '一张丹方', friend: '一个还会再见的人', enemy: '一个会来找你的人' }[state.run.flags.fragment] || '一段模糊的记忆'
+      pushEntry(state.run, { kind: 'event', age: 0, tone: 'strange', text: '【前世】你梦见自己曾经「' + pm.ending + '」，在 ' + pm.age + ' 岁坐化。你带回了一段记忆：' + fragText + '。' })
+      if (pm.tier === 'flash') pushEntry(state.run, { kind: 'event', age: 0, tone: 'strange', text: '【闪回】有些画面清楚得不像梦：三十岁那年会有一道坎。' })
+      else if (pm.tier === 'clear') pushEntry(state.run, { kind: 'event', age: 0, tone: 'strange', text: '【清晰】你隐约记得，四十岁前后有一件事要发生。' })
     }
     if (state.mode === 'daily') state.run.flags.daily = dailyKey();
     metaApply(state.run)
