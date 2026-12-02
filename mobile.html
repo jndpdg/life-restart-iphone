@@ -38401,6 +38401,9 @@ function attrCapFor(run) {
     function subState(run) {
       if (!run.flags.sub) run.flags.sub = {}
       const s = run.flags.sub
+      if (run.worldId === 'modern') {
+        if (s.pr == null) s.pr = 100
+      }
       if (run.worldId === 'wasteland') {
         if (s.water == null) s.water = 20
         if (s.fuel == null) s.fuel = 10
@@ -38408,11 +38411,14 @@ function attrCapFor(run) {
       }
       if (run.worldId === 'cyber') {
         if (s.chrome == null) s.chrome = 0
+        if (!Array.isArray(s.portfolio)) s.portfolio = []
         if (s.humanity == null) s.humanity = 100
         if (!s.corps) s.corps = { 荒坂: 0, 军用科技: 0, 网监: 0 }
       }
       if (run.worldId === 'magic') {
         if (s.house == null) s.house = 0
+        if (s.hotMajor == null) s.hotMajor = 0
+        if (s.coldMajor == null) s.coldMajor = 0
         if (s.rival == null) s.rival = 20
         if (s.backfire == null) s.backfire = 0
       }
@@ -38467,6 +38473,14 @@ function attrCapFor(run) {
         if (s.fuel <= 0) { s.fuel = 2; run.wealth = Math.max(0, run.wealth - 4); pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【废土】车没油了，你只能把能拆的都拆下来换。' }) }
       }
       if (run.worldId === 'cyber') {
+        if (s.portfolio.length) {
+          run.wealth += s.portfolio.length * 20
+          if (Math.random() < 0.03 && s.portfolio.length) {
+            const sold = s.portfolio.pop()
+            run.wealth += 150
+            pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【财阀】' + sold + ' 被收购，你把股份兑现了。' })
+          }
+        }
         if (s.board) {
           run.wealth += 30
           if (Math.random() < 0.04) { s.board = false; run.wealth += 200; pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【财阀】公司被收购，你的股份兑现了。' }) }
@@ -38475,6 +38489,13 @@ function attrCapFor(run) {
         if (s.humanity <= 30 && !run.flags.cyberPsycho) { run.flags.cyberPsycho = true; pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【赛博】你开始分不清哪句话是自己想说的。' }) }
         if (s.humanity <= 30) run.mood = clamp(run.mood - 1, 0, 100)
       }
+      if (run.worldId === 'modern') {
+        s.pr = clamp((s.pr == null ? 100 : s.pr) - 2, 0, 100)
+        if (s.pr < 40 && Math.random() < 0.3) {
+          run.mood = clamp(run.mood - 4, 0, 100)
+          pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【公关】有人在网上翻出了你几年前的发言。' })
+        }
+      }
       if (run.worldId === 'magic') {
         s.house += Math.floor(Math.random() * 5) - 1
         if (s.academy) {
@@ -38482,6 +38503,9 @@ function attrCapFor(run) {
           if (s.students < 2) s.students = 2
           run.wealth += s.students * 3
           s.house += 1
+          // 热门专业赚钱快、冷门专业涨声望
+          run.wealth += s.hotMajor * 10
+          s.house += s.coldMajor * 2
         }
         s.rival += Math.floor(Math.random() * 4) - 1
         if (Math.random() < 0.06) {
@@ -38548,6 +38572,15 @@ function attrCapFor(run) {
       const s = subState(run)
       const done = key => { if (run.flags['sub_' + key]) return true; run.flags['sub_' + key] = true; return false }
 
+      if (run.worldId === 'modern') {
+        const pr = s.pr
+        if (pr != null && pr < 70 && subAllow(run, 'pr')) {
+          return { id: 'sub_pr', title: '公关危机', prompt: '网上有些关于你的说法，越传越离谱。', options: [
+            { id: 'sub_pr1', label: '花钱处理', desc: '财富 −30，公关 +25', resolve(next) { const t2 = subState(next); next.wealth = Math.max(0, next.wealth - 30); t2.pr = clamp((t2.pr || 0) + 25, 0, 100); return { tone: 'good', text: '声明发出去，热度慢慢下去了。' } } },
+            { id: 'sub_pr2', label: '不理会', desc: '公关 −10，心境 −3', resolve(next) { const t2 = subState(next); t2.pr = clamp((t2.pr || 0) - 10, 0, 100); next.mood = clamp(next.mood - 3, 0, 100); return { tone: 'bad', text: '你什么也没说，事情自己发酵了几天。' } } },
+          ] }
+        }
+      }
       if (run.worldId === 'wasteland') {
         if (run.age >= 18 && subAllow(run, 'findwater' + Math.floor(run.age / 8))) {
           return { id: 'sub_findwater', title: '水快没了', prompt: '水壶只剩一层底。前面有三个选择。', options: [
@@ -38677,11 +38710,23 @@ function attrCapFor(run) {
             { id: 'sub_ac2', label: '离开', desc: '自由，但没这份收入', resolve(next) { next.mood = clamp(next.mood + 3, 0, 100); return { tone: 'normal', text: '你收拾了办公室，走了。' } } },
           ] }
         }
+        if (s.academy && run.age >= 40 && subAllow(run, 'majors')) {
+          return { id: 'sub_majors', title: '开什么专业', prompt: '学院要增设专业，热门和冷门只能选一个先开。', options: [
+            { id: 'sub_mj1', label: '开热门专业', desc: '每年 +10 财富，学生 +4', resolve(next) { const t2 = subState(next); t2.hotMajor += 1; t2.students += 4; return { tone: 'good', text: '报名的人从校门口排到了街上。' } } },
+            { id: 'sub_mj2', label: '开冷门专业', desc: '每年 +2 学院分，声誉更稳', resolve(next) { const t2 = subState(next); t2.coldMajor += 1; return { tone: 'normal', text: '只有七个学生报名，但教授很满意。' } } },
+          ] }
+        }
         if (s.academy && run.age >= 50 && subAllow(run, 'academy2')) {
           return { id: 'sub_academy2', title: '学院怎么开', prompt: '学院的名声起来了，接下来怎么走。', options: [
             { id: 'sub_ac3', label: '扩招', desc: '学生 +6，学费收入涨', resolve(next) { const t2 = subState(next); t2.students += 6; return { tone: 'good', text: '新教室盖起来了。' } } },
             { id: 'sub_ac4', label: '提高学费', desc: '名声 −3，财富 +40', resolve(next) { const t2 = subState(next); t2.house -= 3; next.wealth += 40; return { tone: 'normal', text: '家长们在门口抱怨，但钱确实多了。' } } },
             { id: 'sub_ac5', label: '开一门新课', desc: '名声 +6', resolve(next) { subState(next).house += 6; return { tone: 'good', text: '新课很受欢迎，旁听的人挤满了走廊。' } } },
+          ] }
+        }
+        if (run.age >= 17 && subAllow(run, 'camp')) {
+          return { id: 'sub_camp', title: '竞赛集训', prompt: '竞赛前一个月，教练问你要不要全封闭集训。', options: [
+            { id: 'sub_cp1', label: '去集训', desc: '智力 +2、学院分 +8，心境 −6', resolve(next) { const t2 = subState(next); t2.house += 8; next.attrs.int = (next.attrs.int || 0) + 2; next.mood = clamp(next.mood - 6, 0, 100); return { tone: 'good', text: '一个月里你只见过草稿纸和食堂。' } } },
+            { id: 'sub_cp2', label: '不集训', desc: '心境 +2', resolve(next) { next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你按自己的节奏复习。' } } },
           ] }
         }
         if (run.age >= 15 && subAllow(run, 'cup')) {
@@ -38734,6 +38779,12 @@ function attrCapFor(run) {
           ] }
         }
         const topCorp = Math.max(s.corps['荒坂'], s.corps['军用科技'], s.corps['网监'])
+        if (s.board && s.portfolio.length < 2 && run.age >= 45 && subAllow(run, 'portfolio')) {
+          return { id: 'sub_portfolio', title: '分散投资', prompt: '要不要再买另一家公司的股份，把风险摊开。', options: [
+            { id: 'sub_pf1', label: '再买一家', desc: '财富 −80，每年多 20 分红', resolve(next) { const t2 = subState(next); if (next.wealth >= 80) { next.wealth -= 80; const names = ['荒坂', '军用科技', '网监']; t2.portfolio.push(names[Math.floor(Math.random() * names.length)]); return { tone: 'good', text: '你的名字出现在第二家公司的股东名册上。' } } return { tone: 'bad', text: '钱不够。' } } },
+            { id: 'sub_pf2', label: '集中持仓', desc: '分红更高，风险集中', resolve(next) { const t2 = subState(next); t2.portfolio.push('集中持仓'); return { tone: 'normal', text: '你把筹码压在了一家公司上。' } } },
+          ] }
+        }
         if (run.age >= 40 && topCorp >= 2 && !s.board && subAllow(run, 'board')) {
           return { id: 'sub_board', title: '董事会的位置', prompt: '你被邀请买入公司股份，进董事会。', options: [
             { id: 'sub_bd1', label: '参股', desc: '财富 −100，每年分红', resolve(next) { const t2 = subState(next); if (next.wealth >= 100) { next.wealth -= 100; t2.board = true; return { tone: 'good', text: '你成了董事，会议室有你的名牌。' } } return { tone: 'bad', text: '你凑不出这笔钱。' } } },
@@ -40331,7 +40382,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.76.0';
+  const APP_VERSION = '1.77.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -41216,7 +41267,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.76.0 · 2026-12-03</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.77.0 · 2026-12-03</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
