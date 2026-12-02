@@ -38419,7 +38419,10 @@ function attrCapFor(run) {
       if (run.worldId === 'cultivation') {
         if (s.dao == null) s.dao = 0
         if (s.life == null) s.life = 1200
-        if (s.mine == null) s.mine = 0
+        if (s.mines == null) s.mines = s.mine ? 1 : 0
+        if (s.minePool == null) s.minePool = s.mines ? 240 : 0
+        if (s.fmt == null) s.fmt = 'group_ko'
+        if (s.team == null) s.team = false
         if (s.mineQ == null) s.mineQ = 1
         if (s.disciples == null) s.disciples = 0
         if (!Array.isArray(s.specs)) s.specs = []
@@ -38475,17 +38478,18 @@ function attrCapFor(run) {
       }
       if (run.worldId === 'cultivation') {
         s.contribution += 1 + (s.sect === '散修' ? 0 : 1)
-        if (s.mine) {
-          if (s.mineQ === 2) {
-            if (Math.random() < 0.04) { s.mineQ = 0; pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【灵矿】枯了的矿脉又渗出了一点灵石。' }) }
-          } else {
+        if (s.mines > 0) {
+          // 单矿年产出上限 18，储量各 240；多矿只是并行，不设总上限
+          const capPerMine = 18
+          const yieldNow = Math.min(capPerMine * s.mines, s.minePool)
+          if (yieldNow > 0) {
+            run.wealth += yieldNow
+            s.minePool -= yieldNow
             s.contribution += 1
-            run.wealth += s.mineQ === 1 ? 18 : 8
-            if (Math.random() < 0.03) {
-              if (s.mineQ === 1) s.mineQ = 0
-              else s.mineQ = 2
-              pushEntry(run, { kind: 'event', age: run.age, tone: 'strange', text: '【灵矿】矿脉变了，' + (s.mineQ === 2 ? '灵石越挖越少。' : '品位不如从前了。') })
-            }
+          } else {
+            s.mines = 0
+            s.minePool = 0
+            pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【灵矿】最后一条矿脉也挖空了。' })
           }
         }
         (s.specs || []).forEach(spec => {
@@ -38564,8 +38568,8 @@ function attrCapFor(run) {
         const triKey = 'triangle_' + Math.floor(run.age / 30)
         if (s.triCount == null) s.triCount = 0
         if (run.age >= 60 && s.triCount < 3 && subAllow(run, triKey) && (s.triCount += 1)) {
-          return { id: 'sub_triangle', title: '三者之间', prompt: '灵石、寿元、修为，你想拿哪个换哪个。', options: [
-            { id: 'sub_tr1', label: '灵石换寿元', desc: '财富 −80，寿元 +120', resolve(next) { const t2 = subState(next); if (next.wealth >= 80) { next.wealth -= 80; t2.life += Math.round(120 * 0.95); return { tone: 'good', text: '你把灵石都换成了延寿的东西。' } } return { tone: 'bad', text: '你的灵石不够。' } } },
+          return { id: 'sub_triangle', title: '三者之间', prompt: '灵石、修为、贡献，你想拿哪个换哪个。', options: [
+            { id: 'sub_tr1', label: '灵石换贡献', desc: '财富 −60，贡献 +20（损耗 5%）', resolve(next) { const t2 = subState(next); if (next.wealth >= 60) { next.wealth -= 60; t2.contribution += Math.round(20 * 0.95); return { tone: 'good', text: '你把灵石捐进宗门，换来一份人情。' } } return { tone: 'bad', text: '你的灵石不够。' } } },
             { id: 'sub_tr2', label: '寿元换修为', desc: '寿元 −150，智力 +3', resolve(next) { const t2 = subState(next); if (t2.life > 200) { t2.life -= Math.round(150 / 0.95); next.attrs.int = (next.attrs.int || 0) + 3; return { tone: 'good', text: '你烧掉一段寿元，换来一次顿悟。' } } return { tone: 'bad', text: '你的寿元不够烧。' } } },
             { id: 'sub_tr3', label: '贡献换灵石', desc: '贡献 −20，财富 +60', resolve(next) { const t2 = subState(next); if (t2.contribution >= 20) { t2.contribution -= 20; next.wealth += Math.round(60 * 0.95); return { tone: 'normal', text: '你把贡献兑成了灵石。' } } return { tone: 'bad', text: '贡献不够。' } } },
           ] }
@@ -38585,13 +38589,14 @@ function attrCapFor(run) {
         }
         if (run.flags.fragment === 'mine' && subAllow(run, 'frag_mine')) {
           return { id: 'sub_frag_mine', title: '记忆里的矿脉', prompt: '你记得一条矿脉的位置，上辈子没来得及去。', options: [
-            { id: 'sub_fm1', label: '去找', desc: '直接得到一座灵矿', resolve(next) { subState(next).mine = 1; return { tone: 'great', text: '你在记忆里的位置挖到了灵石。' } } },
+            { id: 'sub_fm1', label: '去找', desc: '直接得到一座灵矿', resolve(next) { const t2 = subState(next); t2.mines += 1; t2.minePool += 240; return { tone: 'great', text: '你在记忆里的位置挖到了灵石。' } } },
             { id: 'sub_fm2', label: '不去了', desc: '心境 +3', resolve(next) { next.mood = clamp(next.mood + 3, 0, 100); return { tone: 'normal', text: '你把这个念头放下了。' } } },
           ] }
         }
-        if (run.age >= 35 && !run.flags.fragment && subAllow(run, 'mine_buy')) {
-          return { id: 'sub_mine', title: '一处灵矿', prompt: '有人要出手一处小灵矿，价钱不低。', options: [
-            { id: 'sub_mi1', label: '买下', desc: '财富 −60，每年出灵石', resolve(next) { if (next.wealth >= 60) { next.wealth -= 60; subState(next).mine = 1; return { tone: 'good', text: '你签了契，灵矿归你了。' } } return { tone: 'bad', text: '你钱不够，只能看着别人买走。' } } },
+        const mineKey = 'mine_' + Math.floor(run.age / 40)
+        if (run.age >= 35 && s.mines < 4 && subAllow(run, mineKey)) {
+          return { id: 'sub_mine', title: '又一处灵矿', prompt: '有人要出手一处小灵矿，价钱不低。这是第 ' + (s.mines + 1) + ' 座。', options: [
+            { id: 'sub_mi1', label: '买下', desc: '财富 −60，矿脉 +1（年产上限 18/座）', resolve(next) { const t2 = subState(next); if (next.wealth >= 60) { next.wealth -= 60; t2.mines += 1; t2.minePool += 240; return { tone: 'good', text: '你签了契，名下的矿又多了一座。' } } return { tone: 'bad', text: '你钱不够，只能看着别人买走。' } } },
             { id: 'sub_mi2', label: '不买', desc: '留着钱', resolve(next) { return { tone: 'normal', text: '你摇了摇头。' } } },
           ] }
         }
@@ -38718,6 +38723,16 @@ function attrCapFor(run) {
           ] }
         }
         const hallStage = s.hallStage || 0
+        if (hallStage === 0 && run.age >= 30 && run.age % 20 === 10) {
+          const fmts = ['group_ko', 'single', 'double']
+          s.fmt = fmts[Math.floor(run.age / 10) % 3]
+        }
+        if (run.age >= 40 && !s.teamChosen && subAllow(run, 'team')) {
+          return { id: 'sub_team', title: '门派战队', prompt: '门派想让你代表他们打团体赛。', options: [
+            { id: 'sub_tm1', label: '加入战队', desc: '团体赛：名望加成更高', resolve(next) { subState(next).team = true; return { tone: 'good', text: '你穿上了门派的队服。' } } },
+            { id: 'sub_tm2', label: '单打独斗', desc: '保持自由', resolve(next) { return { tone: 'normal', text: '你摇了摇头。' } } },
+          ] }
+        }
         const hallDue = hallStage === 0
           ? (run.age >= 30 && run.age % 20 === 10)
           : (hallStage < 5 && run.age >= (s.hallAt || 0))
@@ -38725,13 +38740,16 @@ function attrCapFor(run) {
           const roundName = hallStage < 3 ? ('小组赛第 ' + (hallStage + 1) + ' 场') : hallStage === 3 ? '半决赛' : '决赛'
           const foes = ['峨眉弟子', '青城剑客', '关外刀客', '江南游侠', '少林武僧']
           const foe = foes[(hallStage + Math.floor(Math.random() * 3)) % foes.length]
-          return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: '十年一次的武林大会，' + roundName + '，这一场对上的是' + foe + '。', options: [
+          const table = '积分榜：你 ' + (s.hallWins * 3) + ' 分 · 峨眉 ' + (2 + hallStage * 2) + ' 分 · 青城 ' + (1 + hallStage) + ' 分'
+          const fmtName = s.fmt === 'single' ? '单败淘汰' : s.fmt === 'double' ? '双败淘汰' : '小组赛 + 淘汰赛'
+          const promptLine = '十年一次的武林大会（' + fmtName + '），' + roundName + '，这一场对上的是' + foe + '。' + (s.fmt === 'group_ko' ? table : '')
+          return { id: 'sub_hall_' + hallStage, title: '武林大会 · ' + roundName, prompt: promptLine, options: [
             { id: 'sub_h_j1', label: '全力出手', desc: '赢了进下一轮', resolve(next) {
               const t2 = subState(next)
               const win = Math.random() < 0.58
               if (win) {
                 t2.hallWins += 1
-                t2.fame = clamp(t2.fame + 6, 0, 100)
+                t2.fame = clamp(t2.fame + (t2.team ? 9 : 6), 0, 100)
               } else {
                 t2.hallLosses += 1
                 next.health = clamp(next.health - 8, 0, 100)
@@ -40253,7 +40271,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.74.0';
+  const APP_VERSION = '1.75.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -40339,7 +40357,9 @@ function attrCapFor(run) {
     } else if (run.worldId === 'magic') {
       rows.push(['学院分', s.house], ['宿敌', s.rival], ['反噬', s.backfire + ' 次'])
     } else if (run.worldId === 'cultivation') {
-      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'], ['路线', s.path || '未定'], ['念头', ((run.flags.intent0 ? 1 : 0) + (run.flags.intent1 ? 1 : 0) + (run.flags.intent2 ? 1 : 0)) + ' / 3'], ['弟子', (s.specs || []).length ? (s.specs || []).join('、') : '无'], ['循环', '贡献 → 建筑/弟子 → 灵石·寿元 → 贡献'])
+      const minerYield = Math.min(18 * (s.mines || 0), s.minePool || 0)
+      const contribFlow = (s.specs || []).filter(x => x === '管理').length * 2 + (s.mines > 0 ? 1 : 0)
+      rows.push(['宗门', s.sect], ['贡献', s.contribution], ['道伤', s.dao], ['寿元', s.life + ' 年'], ['路线', s.path || '未定'], ['念头', ((run.flags.intent0 ? 1 : 0) + (run.flags.intent1 ? 1 : 0) + (run.flags.intent2 ? 1 : 0)) + ' / 3'], ['弟子', (s.specs || []).length ? (s.specs || []).join('、') : '无'], ['灵矿', (s.mines || 0) + ' 座 · 储量 ' + (s.minePool || 0)], ['净流量', '灵石 +' + minerYield + '/年 · 贡献 +' + contribFlow + '/年 · 寿元 −1/5年'])
     } else if (run.worldId === 'jianghu') {
       rows.push(['门派', s.sect], ['名望', s.fame + ' / 100'], ['称号', jianghuTitle(s.fame) || '—'], ['武林大会', (s.hallStage ? (s.hallStage >= 3 ? '已结束' : '进行中') : '未开始')], ['剩余', run.deathAge ? Math.max(0, run.deathAge - run.age) + ' 年' : '—'])
     }
@@ -41136,7 +41156,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.74.0 · 2026-12-02</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.75.0 · 2026-12-03</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
