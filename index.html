@@ -23288,20 +23288,35 @@ const ms = msEnsure(run)
 return Math.round((ms.edu || 0) * 10) / 10
 }
 
-function msProjectZhongkao(run) {
+function msCultureScore(run) {
 const ms = msEnsure(run)
 const primary = msSchoolAt(ms, 'primary')
 const middle = msSchoolAt(ms, 'middle')
-const base = (ms.edu || 0) * 0.55 + (run.attrs.int || 0) * 2.6
-const bonus = ((primary ? primary.score : 60) - 60) * 0.08 + ((middle ? middle.score : 60) - 60) * 0.12
-return clamp(Math.round(base + bonus + (run.luck || 0) * 3), 0, 100)
+// 文化成绩：以智商为主，学校评分只做小幅加成
+const base = 20 + (run.attrs.int || 0) * 3.5 + (ms.edu || 0) * 0.15
+const bonus = ((primary ? primary.score : 60) - 60) * 0.06 + ((middle ? middle.score : 60) - 60) * 0.1
+return clamp(Math.round(base + bonus + (run.luck || 0) * 2), 0, 100)
+}
+
+function msPeScore(run) {
+const ms = msEnsure(run)
+if (ms.peDone) return ms.pe
+// 体育成绩：以体质为主
+return clamp(Math.round((run.attrs.body || 0) * 4.4 + (run.luck || 0) * 1.5 + (Math.random() * 8 - 4)), 0, 100)
+}
+
+function msProjectZhongkao(run) {
+const culture = msCultureScore(run)
+const pe = msPeScore(run)
+return clamp(Math.round(culture * 0.7 + pe * 0.3), 0, 100)
 }
 
 function msGaokaoScore(run) {
 const ms = msEnsure(run)
 const high = msSchoolAt(ms, 'high')
-const base = 300 + (ms.edu || 0) * 3.2 + (run.attrs.int || 0) * 7 + ((high ? high.score : 60) - 60) * 1.4 + (run.luck || 0) * 8
-return clamp(Math.round(base + (Math.random() * 80 - 40)), 180, 750)
+// 文化成绩由智商主导：智力 10 → 约 310 分，智力 30 → 约 570 分
+const base = 180 + (run.attrs.int || 0) * 16 + (ms.edu || 0) * 0.6 + ((high ? high.score : 60) - 60) * 1.2 + (run.luck || 0) * 6
+return clamp(Math.round(base + (Math.random() * 60 - 30)), 180, 750)
 }
 
 function msMajorEligible(major, subjects, score) {
@@ -23425,6 +23440,13 @@ return msChoice('ms_primary', '小学：选哪一所', '报名表交上去之前
 if (age >= 11 && age < 17 && !msSchoolAt(ms, 'middle')) {
 return msChoice('ms_middle', '初中：学区还是择校', '小学的成绩单出来了，附近的初中和市里的实验中学都能去，后者要交钱。', msSchoolOptions(run, 'middle'))
 }
+if (age >= 13 && age < 19 && !ms.peDone) {
+return msChoice('ms_pe', '体育中考：报哪一项', '体育中考占 30%，你打算主攻哪一项。', [
+{ id: 'pe_run', label: '1000 米跑', desc: '吃体质，波动大', resolve(next) { const m = msEnsure(next); m.peDone = true; m.pe = clamp(Math.round((next.attrs.body || 0) * 4.6 + (Math.random() * 14 - 7)), 0, 100); return { tone: m.pe >= 70 ? 'good' : 'normal', text: '体育中考：1000 米跑拿了 ' + m.pe + ' 分。', effects: { flags: { peScore: m.pe } } } } },
+{ id: 'pe_rope', label: '跳绳', desc: '吃体质，发挥稳', resolve(next) { const m = msEnsure(next); m.peDone = true; m.pe = clamp(Math.round((next.attrs.body || 0) * 4.0 + 6 + (Math.random() * 6 - 3)), 0, 100); return { tone: m.pe >= 70 ? 'good' : 'normal', text: '体育中考：跳绳拿了 ' + m.pe + ' 分。', effects: { flags: { peScore: m.pe } } } } },
+{ id: 'pe_ball', label: '球类', desc: '体质与协调，风险中等', resolve(next) { const m = msEnsure(next); m.peDone = true; m.pe = clamp(Math.round((next.attrs.body || 0) * 4.3 + (next.attrs.looks || 0) * 0.5 + (Math.random() * 10 - 5)), 0, 100); return { tone: m.pe >= 70 ? 'good' : 'normal', text: '体育中考：球类项目拿了 ' + m.pe + ' 分。', effects: { flags: { peScore: m.pe } } } } },
+])
+}
 if (age >= 14 && age < 19 && !msSchoolAt(ms, 'high')) {
 const zk = msProjectZhongkao(run)
 const tiers = SCHOOL_TIERS.high.filter(tier => zk >= (tier.minScore || 0))
@@ -23446,7 +23468,7 @@ effects: { mood: vocational ? -2 : 6, wealth: -Math.min(tier.fee, 20), flags: { 
 }
 },
 }))
-return msChoice('ms_high', '中考志愿：三加一加二的门槛', '估分 ' + zk + '。分数决定了你能进哪一档高中，也决定了后面的路。', options)
+return msChoice('ms_high', '中考志愿：三加一加二的门槛', '文化 ' + msCultureScore(run) + ' 分 · 体育 ' + msPeScore(run) + ' 分，折算总分 ' + zk + '。分数决定了你能进哪一档高中。', options)
 }
 if (age >= 15 && age < 20 && !ms.done.orientation) {
 return msChoice('ms_orientation', '你开始知道自己喜欢什么样的人', '这件事没人教你，但你早晚要自己回答。', [
