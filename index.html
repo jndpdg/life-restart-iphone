@@ -16929,6 +16929,12 @@ ALL_ACHIEVEMENTS.push(
 { id: 'ach_choice_dense', title: '一直在做选择', desc: '一生中做出 16 次以上抉择。', when: run => Boolean((run.flags.choicesMade || 0) >= 16) }
 )
 ALL_ACHIEVEMENTS.push(...WORLD_X_ACHIEVEMENTS)
+ALL_ACHIEVEMENTS.push(
+{ id: 'ach_normal_80', title: '凡人长寿', desc: '在正常难度下活到 80 岁。', when: run => run.storyMode !== 'power' && run.age >= 80 },
+{ id: 'ach_normal_legend', title: '无金手指的传奇', desc: '在正常难度下评分达到 650。', when: run => run.storyMode !== 'power' && (run.score || 0) >= 650 },
+{ id: 'ach_normal_steps', title: '一步一个脚印', desc: '正常难度下做出 20 次抉择。', when: run => run.storyMode !== 'power' && (run.flags.choicesMade || 0) >= 20 },
+{ id: 'ach_normal_hard', title: '硬骨头', desc: '正常难度下健康始终没跌破 30。', when: run => run.storyMode !== 'power' && run.age >= 60 && run.health >= 30 },
+)
 const ACHIEVEMENT_TOTAL = ALL_ACHIEVEMENTS.length
 
 const CHOICE_NODES = {
@@ -21441,6 +21447,21 @@ luck: clamp(luck, -2, TALENT_LUCK_CAP),
 }
 
 const STORY_MODE_IDS = ['normal', 'power']
+const WORLD_MODE_LABELS = {
+modern: { normal: '正常', power: '爽文' },
+cultivation: { normal: '苦修', power: '天命' },
+wasteland: { normal: '求生', power: '掠夺' },
+magic: { normal: '勤学', power: '天赋' },
+cyber: { normal: '原装', power: '改装' },
+starship: { normal: '值守', power: '跃迁' },
+jianghu: { normal: '行走', power: '奇遇' },
+}
+
+function storyLabel(worldId, mode) {
+const pair = WORLD_MODE_LABELS[worldId] || WORLD_MODE_LABELS.modern
+return mode === 'power' ? (pair.power + '模式') : (pair.normal + '模式')
+}
+
 const STORY_MODES = {
 normal: { id: 'normal', name: '正常模式', short: '正常', mark: '命', desc: '有起有落，挫折会真的落到身上。' },
 power: { id: 'power', name: '爽文模式', short: '爽文', mark: '爽', desc: '自带金手指，机缘更多，挫折减半。' },
@@ -26694,7 +26715,9 @@ return body + '<p class="panel-note">回放只读取本机记录，不会改变�
 }
 
 function settingsPanelHtml() {
-return '<div class="play-mode-switch" role="group" aria-label="游戏模式">'
+const seen = (() => { try { return window.localStorage.getItem('dsh.life-restart.recommended') === '1' } catch { return false } })()
+const recNote = seen ? '' : '<div class="mode-banner" data-active="true"><span class="mode-mark">荐</span><div class="mode-copy"><strong>推荐设置</strong><p>互动模式 + 正常难度 + 舒适节奏关闭，第一次玩推荐这套。</p></div><button class="btn btn-ghost btn-small" data-action="use-recommended">用推荐</button></div>'
+return recNote + '<div class="play-mode-switch" role="group" aria-label="游戏模式">'
 + '<button data-action="set-mode" data-mode="interactive" data-active="' + (state.playMode === 'interactive' ? 'true' : 'false') + '"><b>互动模式</b><span>在命运岔路停下来，自己选</span></button>'
 + '<button data-action="set-mode" data-mode="text" data-active="' + (state.playMode === 'text' ? 'true' : 'false') + '"><b>纯文本模式</b><span>自动替你选，只负责读故事</span></button>'
 + '</div>'
@@ -26709,6 +26732,7 @@ return '<div class="play-mode-switch" role="group" aria-label="游戏模式">'
 + '<button data-action="set-cozy" data-active="' + (cozyOn() ? 'true' : 'false') + '"><b>舒适节奏</b><span>自动播放更慢，危机少一些</span></button>'
 + '<button data-action="set-minimal" data-active="' + (minimalOn() ? 'true' : 'false') + '"><b>简洁数值</b><span>只留四个关键数字，其余收进回望</span></button>'
 + '</div>'
++ '<div class="save-actions"><button class="btn btn-ghost btn-small" data-action="reset-settings">恢复默认设置</button></div>'
 + '<div class="save-actions"><button class="btn btn-ghost btn-small" data-action="export-save">导出</button><button class="btn btn-ghost btn-small" data-action="import-save">导入</button></div>';
 }
 
@@ -26790,7 +26814,7 @@ return '<div class="screen no-bottom">'
 + '<h1>人生<em>重开</em></h1>'
 + '<p class="ver-line"><span>v1.79.0 · 2026-12-04</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
 + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
-+ '<p class="hero-modes">难度：<b>' + (state.storyMode === 'power' ? '爽文模式' : '正常模式') + '</b>'
++ '<p class="hero-modes">难度：<b>' + storyLabel(state.draft.worldId, state.storyMode) + '</b>'
 + ' · <button class="ver-link" data-action="set-story" data-story="normal">正常</button>'
 + ' / <button class="ver-link" data-action="set-story" data-story="power">爽文</button></p>'
 + legacyHtml
@@ -26833,8 +26857,8 @@ const genderHtml = '<div class="gender-row"><div class="gender-copy"><b>这一�
 + '</div></div>';
 
 const storyHtml = '<div class="play-mode-switch story-mode-switch setup-story" role="group" aria-label="人生难度">'
-+ '<button data-action="set-story" data-story="normal" data-active="' + (state.storyMode === 'normal' ? 'true' : 'false') + '"><b>正常模式</b><span>有起有落，挫折会落到身上</span></button>'
-+ '<button data-action="set-story" data-story="power" data-active="' + (state.storyMode === 'power' ? 'true' : 'false') + '"><b>爽文模式</b><span>自带金手指，挫折减半</span></button>'
++ '<button data-action="set-story" data-story="normal" data-active="' + (state.storyMode === 'normal' ? 'true' : 'false') + '"><b>' + storyLabel(world.id, 'normal') + '</b><span>有起有落，挫折会落到身上</span></button>'
++ '<button data-action="set-story" data-story="power" data-active="' + (state.storyMode === 'power' ? 'true' : 'false') + '"><b>' + storyLabel(world.id, 'power') + '</b><span>自带金手指，挫折减半</span></button>'
 + '</div>'
 const attrs = world.attrs.map(attr => {
 const value = state.draft.alloc[attr.key] || 0;
@@ -28434,6 +28458,20 @@ case 'open-dynasty': state.homePanel = 'dynasty'; render(); break;
 case 'set-cozy': try { window.localStorage.setItem('dsh.life-restart.cozy', cozyOn() ? '0' : '1') } catch {} render(); break;
 case 'set-minimal': try { window.localStorage.setItem('dsh.life-restart.minimal', minimalOn() ? '0' : '1') } catch {} render(); break;
 case 'copy-card': copyFamilyCard(); break;
+case 'use-recommended': {
+state.playMode = 'interactive'; setPlayMode('interactive')
+setStoryMode('normal')
+try { window.localStorage.setItem('dsh.life-restart.cozy', '0'); window.localStorage.setItem('dsh.life-restart.minimal', '0'); window.localStorage.setItem('dsh.life-restart.recommended', '1') } catch (err) {}
+render(); showToast('已套用推荐设置'); break;
+}
+case 'reset-settings': {
+try {
+window.localStorage.removeItem(STORY_MODE_KEY); window.localStorage.removeItem(PLAY_MODE_KEY)
+window.localStorage.removeItem('dsh.life-restart.cozy'); window.localStorage.removeItem('dsh.life-restart.minimal')
+} catch (err) {}
+state.storyMode = 'normal'; state.playMode = 'interactive'
+render(); showToast('设置已恢复默认（记录保留）'); break;
+}
 case 'gallery-sort': state.gallerySort = state.gallerySort === 'order' ? 'tone' : 'order'; render(); break;
 case 'open-room': { const r = roomState(); r.open = true; r.unread = 0; if (!r.connected) roomJoinLocal(); render(); break; }
 case 'close-room': { const r = roomState(); r.open = false; render(); break; }
@@ -28483,7 +28521,7 @@ case 'clear-legacy': state.legacy = null; render(); break;
 case 'export-save': {
 const box = document.getElementById('save-box')
 if (!box) break
-box.value = JSON.stringify({ ...state.record, savedAt: Date.now() })
+box.value = JSON.stringify({ ...state.record, settings: { storyMode: state.storyMode, playMode: state.playMode, cozy: cozyOn(), minimal: minimalOn(), track: state.track, musicOn: state.musicOn }, savedAt: Date.now() })
 try {
 box.focus()
 box.select()
@@ -28509,6 +28547,17 @@ showToast('这段文本不是有效的存档')
 break
 }
 const merged = mergeRecords(state.record, parsed)
+try {
+const cfg = parsed.settings
+if (cfg) {
+if (cfg.storyMode === 'normal' || cfg.storyMode === 'power') { state.storyMode = cfg.storyMode; window.localStorage.setItem(STORY_MODE_KEY, cfg.storyMode) }
+if (cfg.playMode === 'text' || cfg.playMode === 'interactive') { state.playMode = cfg.playMode; window.localStorage.setItem(PLAY_MODE_KEY, cfg.playMode) }
+if (cfg.cozy != null) window.localStorage.setItem('dsh.life-restart.cozy', cfg.cozy ? '1' : '0')
+if (cfg.minimal != null) window.localStorage.setItem('dsh.life-restart.minimal', cfg.minimal ? '1' : '0')
+if (cfg.track) state.track = cfg.track
+if (cfg.musicOn != null) state.musicOn = Boolean(cfg.musicOn)
+}
+} catch (err) { /* 旧存档没有 settings 就跳过 */ }
 writeRecord(merged)
 state.record = readRecord()
 state.pendingScroll = 'top'
