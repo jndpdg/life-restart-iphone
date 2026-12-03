@@ -26790,6 +26790,9 @@ return '<div class="screen no-bottom">'
 + '<h1>人生<em>重开</em></h1>'
 + '<p class="ver-line"><span>v1.79.0 · 2026-12-04</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
 + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
++ '<p class="hero-modes">难度：<b>' + (state.storyMode === 'power' ? '爽文模式' : '正常模式') + '</b>'
++ ' · <button class="ver-link" data-action="set-story" data-story="normal">正常</button>'
++ ' / <button class="ver-link" data-action="set-story" data-story="power">爽文</button></p>'
 + legacyHtml
 + '</div>'
 + '<div class="hero-seal" aria-hidden="true"><span>重</span><span>开</span></div>'
@@ -26829,6 +26832,10 @@ const genderHtml = '<div class="gender-row"><div class="gender-copy"><b>这一�
 + GENDERS.map(item => '<button class="gender-btn" data-action="set-gender" data-gender="' + item.key + '" data-active="' + (item.key === gender ? 'true' : 'false') + '">' + item.label + '</button>').join('')
 + '</div></div>';
 
+const storyHtml = '<div class="play-mode-switch story-mode-switch setup-story" role="group" aria-label="人生难度">'
++ '<button data-action="set-story" data-story="normal" data-active="' + (state.storyMode === 'normal' ? 'true' : 'false') + '"><b>正常模式</b><span>有起有落，挫折会落到身上</span></button>'
++ '<button data-action="set-story" data-story="power" data-active="' + (state.storyMode === 'power' ? 'true' : 'false') + '"><b>爽文模式</b><span>自带金手指，挫折减半</span></button>'
++ '</div>'
 const attrs = world.attrs.map(attr => {
 const value = state.draft.alloc[attr.key] || 0;
 const segments = Array.from({ length: ALLOC_MAX }, (_, index) => '<i data-on="' + (index < value ? 'true' : 'false') + '"></i>').join('');
@@ -26870,6 +26877,7 @@ return '<div class="screen setup">'
 + '<div class="setup-head"><div><h1>投胎之前</h1><p>把十五点押在你想成为的样子上。</p></div><span class="mode-chip">' + esc(world.en) + '</span></div>'
 + '<div class="world-scroll">' + worlds + '</div>'
 + genderHtml
++ storyHtml
 + loreHtml
 + realmGuide
 + growthGuide
