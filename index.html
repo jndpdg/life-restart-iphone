@@ -23466,7 +23466,7 @@ const job = JOBS.find(item => item.id === ms.job)
 if (job && age >= 22 && age < 62) {
 const seniority = Math.min(1.6, 1 + Math.max(0, age - 22) * 0.012)
 const gradBoost = 1 + Math.min(0.5, Math.max(0, (run.age - (ms.gradAge || run.age)) * 0.02))
-const income = Math.round(msSalaryOf(job) * seniority * 0.9 * eraIncomeMul(run) * gradBoost * (1 + giftMod(run, 'money') * 0.15 + giftMod(run, 'craft') * 0.1))
+const income = Math.round(msSalaryOf(job) * seniority * 0.9 * eraIncomeMul(run) * gradBoost * (1 + giftMod(run, 'money') * 0.15 + giftMod(run, 'craft') * 0.1) * riasecBonus(run, (ms.jobName || '')))
 run.wealth = Math.max(-50, run.wealth + income)
 if (run.wealth > run.peakWealth) { run.peakWealth = run.wealth; run.peakWealthAge = age }
 if (job.health && age % 3 === 0) run.health = clamp(run.health + Math.round(job.health / 3), 0, 100)
@@ -23513,6 +23513,13 @@ return msChoice('ms_primary', '小学：选哪一所', '报名表交上去之前
 }
 if (age >= 11 && age < 17 && !msSchoolAt(ms, 'middle')) {
 return msChoice('ms_middle', '初中：学区还是择校', '小学的成绩单出来了，附近的初中和市里的实验中学都能去，后者要交钱。', msSchoolOptions(run, 'middle'))
+}
+if (run.flags.orientation === '同性' && run.age >= 24 && !run.flags.orientEvent && run.flags.ms) {
+run.flags.orientEvent = true
+return { id: 'ms_orient_family', title: '家里知道了', prompt: '你把伴侣带回家。饭桌上，父亲一直没说话。', options: [
+{ id: 'of_talk', label: '坐下来谈', desc: '心境 −3，关系 +8', resolve(next) { const rels = relEnsure(next); (rels || []).forEach(r => { r.aff = clamp((r.aff || 0) + 8, 0, 100) }); next.mood = clamp(next.mood - 3, 0, 100); return { tone: 'normal', text: '那顿饭吃了很久，最后父亲说：吃饭吧。' } } },
+{ id: 'of_leave', label: '起身离开', desc: '心境 −8，伴侣好感 +10', resolve(next) { const rels = relEnsure(next); const p = rels.find(r => r.id === 'partner'); if (p) p.aff = clamp(p.aff + 10, 0, 100); next.mood = clamp(next.mood - 8, 0, 100); return { tone: 'bad', text: '你们走了。门在身后关上的声音很轻。' } } },
+] }
 }
 if (age >= 13 && age < 19 && !ms.peDone) {
 return msChoice('ms_pe', '体育中考：报哪一项', '体育中考占 30%，你打算主攻哪一项。', [
@@ -24434,14 +24441,55 @@ const pool = PARTNER_NAME_POOL[gender] || PARTNER_NAME_POOL.female
 return pool[Math.floor(Math.random() * pool.length)]
 }
 
+const RIASEC_LABELS = { R: '现实型', I: '研究型', A: '艺术型', S: '社会型', E: '企业型', C: '常规型' }
+
+function riasecProfile(run) {
+const a = (run && run.attrs) || {}
+const p = {
+R: (a.body || 0) * 4 + (a.family || 0) * 1,
+I: (a.int || 0) * 5,
+A: (a.looks || 0) * 4 + (a.int || 0) * 1,
+S: (a.family || 0) * 4 + (a.int || 0) * 2,
+E: (a.int || 0) * 3 + (a.body || 0) * 2,
+C: (a.family || 0) * 3 + (a.int || 0) * 2,
+}
+Object.keys(p).forEach(k => { if (giftMod(run, k === 'I' ? 'math' : k === 'A' ? 'lang' : k === 'S' ? 'social' : k === 'E' ? 'money' : k === 'R' ? 'sport' : 'craft') > 0) p[k] += 8 })
+return p
+}
+
+function riasecTop(run) {
+const p = riasecProfile(run)
+return Object.keys(p).sort((x, y) => p[y] - p[x]).slice(0, 2)
+}
+
+function riasecOfJob(name) {
+const n = String(name || '')
+if (/医|科研|工程|程序|药/.test(n)) return 'I'
+if (/师|护士|咨询|社工|教/.test(n)) return 'S'
+if (/律师|销售|创业|经理|公务/.test(n)) return 'E'
+if (/设计|编辑|记者|艺术|翻译/.test(n)) return 'A'
+if (/技工|机械|电工|厨师|司机/.test(n)) return 'R'
+if (/会计|文员|行政/.test(n)) return 'C'
+return null
+}
+
+function riasecBonus(run, jobName) {
+const type = riasecOfJob(jobName)
+if (!type) return 1
+const top = riasecTop(run)
+if (top[0] === type) return 1.12
+if (top[1] === type) return 1.05
+return 0.96
+}
+
 const GIFT_DOMAINS = [
-{ id: 'math', name: '数理' },
-{ id: 'lang', name: '语言' },
-{ id: 'sport', name: '运动' },
-{ id: 'craft', name: '手艺' },
-{ id: 'social', name: '交际' },
-{ id: 'money', name: '经商' },
-{ id: 'nerve', name: '胆识' },
+{ id: 'math', name: '数理', trainable: true },
+{ id: 'lang', name: '语言', trainable: true },
+{ id: 'sport', name: '运动', trainable: true },
+{ id: 'craft', name: '手艺', trainable: true },
+{ id: 'social', name: '交际', trainable: false },
+{ id: 'money', name: '经商', trainable: false },
+{ id: 'nerve', name: '胆识', trainable: false },
 ]
 
 function giftMod(run, domain) {
@@ -25851,7 +25899,12 @@ const run = state.run
 const s = run && run.flags && run.flags.sub
 if (!s) return '<p class="panel-note">这一世还没有专属状态。</p>'
 const rows = []
-if (run.worldId === 'wasteland') {
+if (run.worldId === 'modern') {
+try { const top = riasecTop(run).map(k => RIASEC_LABELS[k] || k); rows.push(['职业倾向', top.join(' · ')]) } catch (err) {}
+rows.push(['文化成绩', msCultureScore(run) + ' / 100（按智商）'])
+rows.push(['体育成绩', msPeScore(run) + ' / 100（按体质）'])
+if (run.flags.ms && run.flags.ms.gaokao) rows.push(['高考分', run.flags.ms.gaokao])
+} else if (run.worldId === 'wasteland') {
 rows.push(['水', s.water + ' 天'], ['燃料', s.fuel + ' 桶'], ['铁锈镇', s.towns['铁锈镇']], ['绿洲', s.towns['绿洲']], ['高架城', s.towns['高架城']])
 } else if (run.worldId === 'cyber') {
 rows.push(['义体', s.chrome + ' 件'], ['人性', s.humanity + ' / 100'], ['荒坂', s.corps['荒坂']], ['军用科技', s.corps['军用科技']], ['网监', s.corps['网监']], ['剩余', run.deathAge ? Math.max(0, run.deathAge - run.age) + ' 年' : '—'])
@@ -26546,15 +26599,19 @@ let got = 0;
 const blocks = WORLDS.map(world => {
 const list = (world.endings || []);
 total += list.length;
-const chips = list.map(ending => {
+const toneLabel = { legend: '传奇', good: '圆满', normal: '平常', strange: '奇诡', bad: '失意', tragic: '悲剧' };
+const groups = {};
+list.forEach(ending => { const key = ending.tone || 'normal'; (groups[key] = groups[key] || []).push(ending) });
+const chips = Object.keys(groups).map(tone => {
+const items = groups[tone].map(ending => {
 const has = unlocked.has(ending.id);
 if (has) got += 1;
-return '<span class="ending-chip" data-locked="' + (has ? 'false' : 'true') + '">'
-+ (has ? esc(ending.title) : '？？？') + '</span>';
+return '<span class="ending-chip" data-locked="' + (has ? 'false' : 'true') + '">' + (has ? esc(ending.title) : '？？？') + '</span>';
+}).join('');
+return '<p class="ending-sub">' + (toneLabel[tone] || '其它') + '</p><div class="ending-grid">' + items + '</div>';
 }).join('');
 const mine = list.filter(ending => unlocked.has(ending.id)).length;
-return '<p class="ending-world">' + esc(world.name) + ' · ' + mine + ' / ' + list.length + '</p>'
-+ '<div class="ending-grid">' + chips + '</div>';
+return '<p class="ending-world">' + esc(world.name) + ' · ' + mine + ' / ' + list.length + '</p>' + chips;
 }).join('');
 return '<p class="panel-note">已收集 ' + got + ' / ' + total + ' 个结局。灰色的是还没走到的路。</p>' + blocks;
 }
@@ -26569,7 +26626,16 @@ const page = Math.min(Math.max(0, state.achPage || 0), pageCount - 1);
 const list = state.showAllAchievements
 ? ALL_ACHIEVEMENTS.slice(page * pageSize, (page + 1) * pageSize)
 : ALL_ACHIEVEMENTS.slice(0, 10);
-const cards = list.map(item => achievementCard(item, unlockedAch.has(item.id))).join('');
+const groupOf = item => {
+const id = item.id || '';
+if (id.startsWith('ax_')) return '世界系统';
+if (id.startsWith('stx') || id.startsWith('st_')) return '星舰';
+if (id.startsWith('ach_')) return '节奏与运气';
+return '其它';
+};
+const grouped = {};
+list.forEach(item => { const key = groupOf(item); (grouped[key] = grouped[key] || []).push(item) });
+const cards = Object.keys(grouped).map(key => '<p class="ach-group">' + key + '</p>' + grouped[key].map(item => achievementCard(item, unlockedAch.has(item.id))).join('')).join('');
 return '<div class="panel-progress"><i style="width:' + achPct + '%"></i></div>'
 + '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + '</p>'
 + '<div class="ach-list' + (state.showAllAchievements ? ' scroll' : '') + '">' + cards + '</div>'
@@ -27357,7 +27423,7 @@ preloadPortrait(aiPortrait);
 prefetchPortraits(run);
 const aiTag = aiPortrait ? '<span class="avatar-tag">AI 绘</span>' : '';
 const portrait = avatarSvg(run) + (aiPortrait
-? '<img class="avatar-photo" src="' + aiPortrait + '" alt="AI 绘" fetchpriority="high" decoding="async" onerror="this.remove()">'
+? '<img class="avatar-photo" src="' + aiPortrait + '" alt="AI 绘" loading="lazy" decoding="async" style="opacity:0;transition:opacity .3s" onload="this.style.opacity=1" onerror="this.remove()">'
 : '');
 return '<section class="avatar-card" data-world="' + esc(run.worldId) + '" data-gender="' + esc(run.gender || 'male') + '">'
 + '<div class="avatar-art">' + portrait + '</div>'
@@ -27692,6 +27758,14 @@ return '<span class="ach-chip" data-kind="' + kind + '" data-fun="' + (item.fun 
 return '<section class="ending">'
 + '<div class="ending-top"><div><span class="ending-kicker">ENDING · ' + esc(world.name) + (ending.comedy ? ' · 喜剧' : '') + '</span><h2>' + esc(ending.title) + '</h2></div><div class="score-ring"><b>' + ending.score + '</b><span>SCORE</span></div></div>'
 + '<p class="ending-desc">' + esc(ending.description) + '</p>'
++ (() => {
+try {
+const choices = (run.log || []).filter(item => item && item.isChoice && item.text)
+if (!choices.length) return ''
+const one = choices[Math.floor(choices.length / 2)]
+return '<p class="ending-desc ending-memory">你记得当年那一步：' + esc(String(one.text).slice(0, 40)) + '</p>'
+} catch (err) { return '' }
+})()
 + (run.flags.careerSport ? '<p class="ending-desc career-line">' + esc(careerSummaryLine(run)) + '</p>' : '')
 + '<div class="grade-line"><span class="grade-badge" data-grade="' + esc(grade.grade) + '">' + esc(grade.grade) + '</span><strong>' + esc(grade.label) + '</strong><span class="grade-cause">终局：' + esc(run.cause) + '</span></div>'
 + '<div class="ending-stats">' + stats + '</div>'
