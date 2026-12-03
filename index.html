@@ -21462,6 +21462,12 @@ const pair = WORLD_MODE_LABELS[worldId] || WORLD_MODE_LABELS.modern
 return mode === 'power' ? (pair.power + '模式') : (pair.normal + '模式')
 }
 
+const WORLD_DIFFICULTY = { modern: 1, cultivation: 2, wasteland: 3, magic: 2, cyber: 2, starship: 2, jianghu: 2 }
+
+function worldDifficulty(worldId) {
+return WORLD_DIFFICULTY[worldId] || 2
+}
+
 const STORY_MODES = {
 normal: { id: 'normal', name: '正常模式', short: '正常', mark: '命', desc: '有起有落，挫折会真的落到身上。' },
 power: { id: 'power', name: '爽文模式', short: '爽文', mark: '爽', desc: '自带金手指，机缘更多，挫折减半。' },
@@ -21701,7 +21707,7 @@ const power = storyMode === 'power'
 const gift = power ? pick(POWER_GIFTS) : null
 const worldState = chooseWorldState(world.id)
 
-const challenge = 1 + rnd(5)
+const challenge = 1 + rnd(5) + (worldDifficulty(world.id) - 1)
 const objectives = []
 const objectivePool = OBJECTIVES.slice()
 while (objectives.length < 3 && objectivePool.length) {
@@ -21983,6 +21989,13 @@ text: '你睁开眼时，身上多了一件不属于这个世界的东西——�
 })
 }
 openingLog.forEach((entry, index) => { entry.id = index })
+
+const diffRank = worldDifficulty(world.id)
+if (diffRank > 1) {
+health = clamp(health - (diffRank - 1) * 4, 20, 100)
+mood = clamp(mood - (diffRank - 1) * 3, 10, 100)
+deathAge = clamp(deathAge - (diffRank - 1) * 5, 28, 120)
+}
 
 const newRun = {
 id: 'lr-' + Date.now().toString(36) + '-' + rnd(9999),
@@ -26612,12 +26625,23 @@ function worldPills() {
 return WORLDS.map(world => '<span class="world-pill" data-world="' + world.id + '"><i>' + (WORLD_GLYPHS[world.id] || '◆') + '</i>' + esc(world.name) + '</span>').join('');
 }
 
+function achMeta(item) {
+const id = String(item.id || '')
+let h = 0
+for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 9973
+const diff = 1 + (h % 10)
+const type = id.startsWith('ach_normal') ? '一次性' : id.startsWith('ax_') ? '隐藏' : id.startsWith('ach_') ? '进度型' : '收集型'
+return { diff, type }
+}
+
 function achievementCard(item, unlocked) {
 const kind = COMEDY_IDS.has(item.id) ? 'comedy' : item.id.indexOf('chaos_') === 0 ? 'chaos' : 'collection';
 const mark = unlocked ? (kind === 'comedy' ? '✦' : kind === 'chaos' ? '✧' : '◆') : '？';
 return '<div class="ach-card" data-kind="' + kind + '" data-unlocked="' + (unlocked ? 'true' : 'false') + '">'
 + '<span class="ach-mark">' + mark + '</span>'
 + '<span class="ach-motive">' + (['胜任', '自主', '归属'][Math.abs(item.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0)) % 3]) + '</span>'
++ '<span class="ach-motive">' + achMeta(item).type + '</span>'
++ '<span class="ach-motive">Lv.' + achMeta(item).diff + '</span>'
 + '<div><strong>' + esc(unlocked ? item.title : '未解锁') + '</strong>'
 + '<p>' + esc(unlocked ? item.desc : '再活出一点节目效果，就能看见它。') + '</p></div>'
 + '</div>';
@@ -26690,6 +26714,7 @@ return '其它';
 };
 const grouped = {};
 list.forEach(item => { const key = groupOf(item); (grouped[key] = grouped[key] || []).push(item) });
+if (state.achSort === 'diff') list.sort((a, b) => achMeta(a).diff - achMeta(b).diff)
 const cards = Object.keys(grouped).map(key => '<p class="ach-group">' + key + '</p>' + grouped[key].map(item => achievementCard(item, unlockedAch.has(item.id))).join('')).join('');
 return '<div class="panel-progress"><i style="width:' + achPct + '%"></i></div>'
 + '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + '</p>'
@@ -26697,6 +26722,7 @@ return '<div class="panel-progress"><i style="width:' + achPct + '%"></i></div>'
 + (state.showAllAchievements
 ? '<div class="ach-pager"><button class="btn btn-ghost btn-small" data-action="ach-prev"' + (page <= 0 ? ' disabled' : '') + '>上一页</button><span>第 ' + (page + 1) + ' / ' + pageCount + ' 页</span><button class="btn btn-ghost btn-small" data-action="ach-next"' + (page >= pageCount - 1 ? ' disabled' : '') + '>下一页</button></div>'
 : '')
++ '<div class="ach-actions"><button class="btn btn-ghost btn-small" data-action="ach-sort">' + (state.achSort === 'diff' ? '按默认顺序' : '按难度排序') + '</button></div>'
 + '<div class="ach-actions"><button class="btn btn-ghost btn-small btn-block" data-action="toggle-ach">'
 + (state.showAllAchievements ? '收起' : '查看全部 ' + ACHIEVEMENT_TOTAL + ' 个成就') + '</button></div>';
 }
@@ -26716,7 +26742,10 @@ return body + '<p class="panel-note">回放只读取本机记录，不会改变�
 
 function settingsPanelHtml() {
 const seen = (() => { try { return window.localStorage.getItem('dsh.life-restart.recommended') === '1' } catch { return false } })()
-const recNote = seen ? '' : '<div class="mode-banner" data-active="true"><span class="mode-mark">荐</span><div class="mode-copy"><strong>推荐设置</strong><p>互动模式 + 正常难度 + 舒适节奏关闭，第一次玩推荐这套。</p></div><button class="btn btn-ghost btn-small" data-action="use-recommended">用推荐</button></div>'
+const counts = state.record.worldCounts || {}
+const favWorld = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
+const favName = favWorld ? ((WORLD_BY_ID[favWorld] || {}).name || favWorld) : ''
+const recNote = seen ? '' : (favWorld ? ('<div class="mode-banner" data-active="true"><span class="mode-mark">荐</span><div class="mode-copy"><strong>根据你的习惯推荐</strong><p>你玩得最多的是「' + esc(favName) + '」，推荐' + esc(storyLabel(favWorld, 'normal')) + ' + ' + (worldDifficulty(favWorld) >= 3 ? '舒适节奏开启' : '舒适节奏关闭') + '。</p></div><button class="btn btn-ghost btn-small" data-action="use-recommended-world">用它</button></div>') : ('<div class="mode-banner" data-active="true"><span class="mode-mark">荐</span><div class="mode-copy"><strong>推荐设置</strong><p>互动模式 + 正常难度 + 舒适节奏关闭，第一次玩推荐这套。</p></div><button class="btn btn-ghost btn-small" data-action="use-recommended">用推荐</button></div>'))
 return recNote + '<div class="play-mode-switch" role="group" aria-label="游戏模式">'
 + '<button data-action="set-mode" data-mode="interactive" data-active="' + (state.playMode === 'interactive' ? 'true' : 'false') + '"><b>互动模式</b><span>在命运岔路停下来，自己选</span></button>'
 + '<button data-action="set-mode" data-mode="text" data-active="' + (state.playMode === 'text' ? 'true' : 'false') + '"><b>纯文本模式</b><span>自动替你选，只负责读故事</span></button>'
@@ -26856,6 +26885,11 @@ const genderHtml = '<div class="gender-row"><div class="gender-copy"><b>这一�
 + GENDERS.map(item => '<button class="gender-btn" data-action="set-gender" data-gender="' + item.key + '" data-active="' + (item.key === gender ? 'true' : 'false') + '">' + item.label + '</button>').join('')
 + '</div></div>';
 
+const customHtml = (world.id === 'cultivation' || world.id === 'magic')
+? '<div class="gender-row"><div class="gender-copy"><b>' + (world.id === 'cultivation' ? '入门规模' : '学院规模') + '</b><span>开局的门派/学院大小，影响起手资源。</span></div><div class="gender-options">'
++ ['small', 'mid', 'big'].map(scale => '<button class="gender-btn" data-action="set-custom" data-scale="' + scale + '" data-active="' + (((state.draft.custom && state.draft.custom.scale) || 'mid') === scale ? 'true' : 'false') + '">' + (scale === 'small' ? '小' : scale === 'mid' ? '中' : '大') + '</button>').join('')
++ '</div></div>'
+: ''
 const storyHtml = '<div class="play-mode-switch story-mode-switch setup-story" role="group" aria-label="人生难度">'
 + '<button data-action="set-story" data-story="normal" data-active="' + (state.storyMode === 'normal' ? 'true' : 'false') + '"><b>' + storyLabel(world.id, 'normal') + '</b><span>有起有落，挫折会落到身上</span></button>'
 + '<button data-action="set-story" data-story="power" data-active="' + (state.storyMode === 'power' ? 'true' : 'false') + '"><b>' + storyLabel(world.id, 'power') + '</b><span>自带金手指，挫折减半</span></button>'
@@ -26902,6 +26936,7 @@ return '<div class="screen setup">'
 + '<div class="world-scroll">' + worlds + '</div>'
 + genderHtml
 + storyHtml
++ customHtml
 + loreHtml
 + realmGuide
 + growthGuide
@@ -28204,12 +28239,31 @@ const packWorld = state.draft && state.draft.worldId
 if (packWorld) { try { ensureChoicePack(packWorld) } catch (err) {} }
 const mode = state.playMode;
 const bucket = modeRecord(state.record, mode);
-const nextNumber = (bucket.runs || 0) + 1;
+const nextNumber = (bucket.runs || 0) + 1
+try {
+if (!state.record.worldCounts) state.record.worldCounts = {}
+const wid = state.draft && state.draft.worldId
+if (wid) state.record.worldCounts[wid] = (state.record.worldCounts[wid] || 0) + 1
+} catch (err) {};
 state.record = withModeRecord(state.record, mode, { ...bucket, runs: nextNumber });
 writeRecord(state.record);
 const legacy = state.legacy;
 state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
-state.run.playMode = mode;
+state.run.playMode = mode
+try {
+const scale = (state.draft.custom && state.draft.custom.scale) || 'mid'
+const sub = state.run.flags && state.run.flags.sub
+if (sub) {
+if (state.draft.worldId === 'cultivation') {
+sub.contribution = (sub.contribution || 0) + (scale === 'big' ? 40 : scale === 'small' ? 0 : 15)
+sub.sect = scale === 'small' ? '散修' : (sub.sect || '青岚宗')
+}
+if (state.draft.worldId === 'magic') {
+sub.house = (sub.house || 0) + (scale === 'big' ? 12 : scale === 'small' ? 0 : 5)
+sub.students = (sub.students || 0) + (scale === 'big' ? 8 : 0)
+}
+}
+} catch (err) {}
 if (state.mode === 'solo' && state.draft.worldId === 'cultivation' && state.record.pastMemory) {
 const pm = state.record.pastMemory
 state.run.flags.pastMemory = pm.ending
@@ -28415,6 +28469,7 @@ case 'close-kits': state.showKits = false; render(); break;
 case 'kit-league': state.kitLeague = target.dataset.id || 'nations'; render(); break;
 case 'pick-track': setMusicTrack(target.dataset.track); break;
 case 'set-mode': setPlayMode(target.dataset.mode); break;
+case 'set-custom': state.draft.custom = { scale: target.dataset.scale || 'mid' }; render(); break;
 case 'set-story': setStoryMode(target.dataset.story); break;
 case 'start-setup': startSetup(); break;
 case 'home': goHome(); break;
@@ -28458,6 +28513,16 @@ case 'open-dynasty': state.homePanel = 'dynasty'; render(); break;
 case 'set-cozy': try { window.localStorage.setItem('dsh.life-restart.cozy', cozyOn() ? '0' : '1') } catch {} render(); break;
 case 'set-minimal': try { window.localStorage.setItem('dsh.life-restart.minimal', minimalOn() ? '0' : '1') } catch {} render(); break;
 case 'copy-card': copyFamilyCard(); break;
+case 'use-recommended-world': {
+const counts = state.record.worldCounts || {}
+const favWorld = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0]
+setStoryMode('normal')
+try {
+window.localStorage.setItem('dsh.life-restart.cozy', worldDifficulty(favWorld) >= 3 ? '1' : '0')
+window.localStorage.setItem('dsh.life-restart.recommended', '1')
+} catch (err) {}
+render(); showToast('已按你的习惯套用设置'); break;
+}
 case 'use-recommended': {
 state.playMode = 'interactive'; setPlayMode('interactive')
 setStoryMode('normal')
@@ -28472,6 +28537,7 @@ window.localStorage.removeItem('dsh.life-restart.cozy'); window.localStorage.rem
 state.storyMode = 'normal'; state.playMode = 'interactive'
 render(); showToast('设置已恢复默认（记录保留）'); break;
 }
+case 'ach-sort': state.achSort = state.achSort === 'diff' ? 'default' : 'diff'; render(); break;
 case 'gallery-sort': state.gallerySort = state.gallerySort === 'order' ? 'tone' : 'order'; render(); break;
 case 'open-room': { const r = roomState(); r.open = true; r.unread = 0; if (!r.connected) roomJoinLocal(); render(); break; }
 case 'close-room': { const r = roomState(); r.open = false; render(); break; }
