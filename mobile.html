@@ -16164,6 +16164,73 @@ const JOBS = [
 ]
 // END MODERN_SYSTEMS
 
+
+// BEGIN WORLD_EXPAND_ENDINGS_ACH
+const MODERN_X_ENDINGS = [
+{ id: 'mx_gaokao_king', title: '高考状元', description: '分数出来那天，电话被打爆了。你成了别人嘴里的“那个孩子”。', tone: 'legend', when: run => Boolean(run.flags.ms && run.flags.ms.gaokao >= 690) },
+{ id: 'mx_pe_full', title: '体育满分', description: '体育中考满分，文化也不差。你把两条路都走通了。', tone: 'good', when: run => Boolean(run.flags.ms && run.flags.ms.pe >= 95) },
+{ id: 'mx_phd', title: '博士帽', description: '你终于把那顶帽子戴上了，头发少了一点。', tone: 'legend', when: run => Boolean(run.flags.ms && run.flags.ms.degree === '博士') },
+{ id: 'mx_pr_collapse', title: '被舆论淹没', description: '有些话传到最后，已经不是你说的了。', tone: 'tragic', when: run => Boolean(run.flags.sub && run.flags.sub.pr <= 20) },
+{ id: 'mx_single_old', title: '一个人的晚年', description: '你把日子过得干净，也没等谁。', tone: 'normal', when: run => Boolean(run.flags.single && run.age >= 70) },
+{ id: 'mx_retire_rich', title: '体面退休', description: '退休那天你算了一遍账，够用了。', tone: 'good', when: run => run.age >= 65 && (run.wealth || 0) >= 200 },
+]
+const CULTIVATION_X_ENDINGS = [
+{ id: 'cx_mine_tycoon', title: '灵矿大亨', description: '你名下四座矿，弟子们都说你更像商人。', tone: 'good', when: run => Boolean(run.flags.sub && run.flags.sub.mines >= 3) },
+{ id: 'cx_traitor', title: '叛出宗门', description: '你下山那天，没有人送。', tone: 'tragic', when: run => Boolean(run.flags.betrayed) },
+{ id: 'cx_dao_scar', title: '道伤入骨', description: '旧伤一到阴天就疼，你却活得很久。', tone: 'strange', when: run => Boolean(run.flags.sub && run.flags.sub.dao >= 5) },
+{ id: 'cx_life_end', title: '寿元尽了', description: '你算过很多次，最后一次算对了。', tone: 'tragic', when: run => Boolean(run.flags.sub && run.flags.sub.life <= 0) },
+{ id: 'cx_sword_saint', title: '以剑证道', description: '一生只做一件事，做到没人敢接你的剑。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.path === '剑' && run.age >= 300) },
+{ id: 'cx_elder', title: '宗门长老', description: '你坐在议事厅最里面的位置，很少说话。', tone: 'good', when: run => Boolean(run.flags.sub && run.flags.sub.contribution >= 200) },
+]
+const WASTELAND_X_ENDINGS = [
+{ id: 'wx_water_keeper', title: '水源守夜人', description: '绿洲的人都记得你守过的那几夜。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.towns && run.flags.sub.towns['绿洲'] >= 3) },
+{ id: 'wx_caravan', title: '商队领队', description: '你的车队从废桥开到高架城，没丢过一桶油。', tone: 'good', when: run => Boolean(run.flags.sub && run.flags.sub.fuel >= 10) },
+{ id: 'wx_thirst', title: '渴死途中', description: '水壶空了，路还很长。', tone: 'tragic', when: run => Boolean(run.flags.sub && run.flags.sub.water <= 0 && run.age < 45) },
+{ id: 'wx_rust_town', title: '铁锈镇的熟人', description: '铁锈镇的人见了你会点头。', tone: 'normal', when: run => Boolean(run.flags.sub && run.flags.sub.towns && run.flags.sub.towns['铁锈镇'] >= 2) },
+]
+const MAGIC_X_ENDINGS = [
+{ id: 'gx_house_star', title: '学院之星', description: '毕业很多年，走廊里还挂着你的照片。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.house >= 80) },
+{ id: 'gx_rival_peace', title: '宿敌和解', description: '你们在毕业典礼上握了手，谁也没提当年。', tone: 'good', when: run => Boolean(run.flags.sub && run.flags.sub.rival <= 5) },
+{ id: 'gx_backfire', title: '反噬而亡', description: '咒语念完了，代价也到了。', tone: 'tragic', when: run => Boolean(run.flags.sub && run.flags.sub.backfire >= 3) },
+{ id: 'gx_academy_founder', title: '学院创始人', description: '你把自己的名字刻在了校门上。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.academy && run.flags.sub.students >= 20) },
+]
+const CYBER_X_ENDINGS = [
+{ id: 'yx_board_chair', title: '董事局主席', description: '你坐在长桌尽头，窗外的城市归你调光。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.board) },
+{ id: 'yx_humanity_zero', title: '人性归零', description: '你还在呼吸，但已经不太确定是谁在呼吸。', tone: 'tragic', when: run => Boolean(run.flags.sub && run.flags.sub.humanity <= 5) },
+{ id: 'yx_faction_boss', title: '派系领袖', description: '公司里提到你的名字，语气会变。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.faction === '荒坂派' && run.flags.sub.corps && run.flags.sub.corps['荒坂'] >= 6) },
+{ id: 'yx_chrome_collector', title: '义体收藏家', description: '你身上没有多少原装的东西了。', tone: 'strange', when: run => Boolean(run.flags.sub && run.flags.sub.chrome >= 4) },
+]
+const STARSHIP_X_ENDINGS = [
+{ id: 'sx_old_captain', title: '老舰长', description: '你在舰桥的椅子上坐到很老，没人催你交班。', tone: 'legend', when: run => Boolean(run.flags.captain) && run.age >= 70 },
+{ id: 'sx_long_haul', title: '远航归来', description: '航线绕了一整圈，你终于看见了出发的港口。', tone: 'good', when: run => run.age >= 60 && (run.score || 0) >= 400 },
+{ id: 'sx_silent_death', title: '静默漂流', description: '船还在飞，人已经不在了。', tone: 'tragic', when: run => Boolean(run.flags.shipBroken) && run.age < 60 },
+]
+const JIANGHU_X_ENDINGS = [
+{ id: 'jx_leader', title: '武林盟主', description: '各派掌门都得给你让个位置。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.fame >= 95) },
+{ id: 'jx_three_crowns', title: '三连冠', description: '三届武林大会，三次登顶。', tone: 'legend', when: run => Boolean(run.flags.sub && run.flags.sub.hallWins >= 3) },
+{ id: 'jx_reckoning', title: '旧账结清', description: '你把能还的都还了，剩下的带进土里。', tone: 'normal', when: run => Boolean(run.flags.sub_reckoning || run.flags.sub_seen_reckoning) },
+{ id: 'jx_hermit', title: '江湖隐者', description: '你从江湖上消失了，连名字也没留下。', tone: 'normal', when: run => Boolean(run.flags.sub && run.flags.sub.fame <= 10) && run.age >= 70 },
+]
+
+const WORLD_X_ACHIEVEMENTS = [
+{ id: 'ax_gaokao_690', title: '状元之才', desc: '高考拿到 690 分以上。', when: run => Boolean(run.flags.ms && run.flags.ms.gaokao >= 690) },
+{ id: 'ax_pe_95', title: '体育满分', desc: '体育中考拿到 95 分以上。', when: run => Boolean(run.flags.ms && run.flags.ms.pe >= 95) },
+{ id: 'ax_phd', title: '读到博士', desc: '拿到博士学位。', when: run => Boolean(run.flags.ms && run.flags.ms.degree === '博士') },
+{ id: 'ax_pr_20', title: '公关崩塌', desc: '公关值跌到 20 以下。', when: run => Boolean(run.flags.sub && run.flags.sub.pr <= 20) },
+{ id: 'ax_mine_3', title: '矿主', desc: '同时拥有三座灵矿。', when: run => Boolean(run.flags.sub && run.flags.sub.mines >= 3) },
+{ id: 'ax_dao_5', title: '道伤缠身', desc: '积累 5 点道伤。', when: run => Boolean(run.flags.sub && run.flags.sub.dao >= 5) },
+{ id: 'ax_sect_200', title: '宗门柱石', desc: '宗门贡献达到 200。', when: run => Boolean(run.flags.sub && run.flags.sub.contribution >= 200) },
+{ id: 'ax_water_0', title: '水尽', desc: '废土里把水喝到见底。', when: run => Boolean(run.flags.sub && run.flags.sub.water <= 0) },
+{ id: 'ax_house_80', title: '学院之光', desc: '学院分达到 80。', when: run => Boolean(run.flags.sub && run.flags.sub.house >= 80) },
+{ id: 'ax_academy_20', title: '桃李满门', desc: '学院学生达到 20 人。', when: run => Boolean(run.flags.sub && run.flags.sub.students >= 20) },
+{ id: 'ax_board', title: '董事会', desc: '进入公司董事会。', when: run => Boolean(run.flags.sub && run.flags.sub.board) },
+{ id: 'ax_humanity_5', title: '不是人了', desc: '人性跌到 5 以下。', when: run => Boolean(run.flags.sub && run.flags.sub.humanity <= 5) },
+{ id: 'ax_fame_95', title: '名动江湖', desc: '名望达到 95。', when: run => Boolean(run.flags.sub && run.flags.sub.fame >= 95) },
+{ id: 'ax_hall_3', title: '三冠王', desc: '武林大会累计三胜。', when: run => Boolean(run.flags.sub && run.flags.sub.hallWins >= 3) },
+{ id: 'ax_captain_70', title: '老舰长', desc: '以舰长身份活到 70 岁。', when: run => Boolean(run.flags.captain) && run.age >= 70 },
+]
+// END WORLD_EXPAND_ENDINGS_ACH
+
 const WORLDS = [
 {
 id: 'modern',
@@ -16196,7 +16263,7 @@ milestones: ALL_MILESTONES,
 quiet: QUIET_YEARS,
 twists: MODERN_TWISTS,
 twistChance: 0.14,
-endings: MODERN_ENDINGS.concat(CAREER_ENDINGS),
+endings: MODERN_ENDINGS.concat(CAREER_ENDINGS, MODERN_X_ENDINGS),
 grades: GRADES,
 aging: {
 start: 55,
@@ -16226,7 +16293,7 @@ milestones: CULTIVATION_MILESTONES,
 quiet: CULTIVATION_QUIET,
 twists: CULTIVATION_TWISTS,
 twistChance: 0.2,
-endings: CULTIVATION_ENDINGS,
+endings: CULTIVATION_ENDINGS.concat(CULTIVATION_X_ENDINGS),
 grades: CULTIVATION_GRADES,
 aging: {
 start: 70,
@@ -16255,7 +16322,7 @@ milestones: WASTELAND_MILESTONES,
 quiet: WASTELAND_QUIET,
 twists: WASTELAND_TWISTS,
 twistChance: 0.24,
-endings: WASTELAND_ENDINGS,
+endings: WASTELAND_ENDINGS.concat(WASTELAND_X_ENDINGS),
 grades: WASTELAND_GRADES,
 aging: {
 start: 50,
@@ -16284,7 +16351,7 @@ milestones: MAGIC_MILESTONES,
 quiet: MAGIC_QUIET,
 twists: MAGIC_TWISTS,
 twistChance: 0.18,
-endings: MAGIC_ENDINGS,
+endings: MAGIC_ENDINGS.concat(MAGIC_X_ENDINGS),
 grades: MAGIC_GRADES,
 aging: {
 start: 60,
@@ -16313,7 +16380,7 @@ milestones: CYBER_MILESTONES,
 quiet: CYBER_QUIET,
 twists: CYBER_TWISTS,
 twistChance: 0.22,
-endings: CYBER_ENDINGS,
+endings: CYBER_ENDINGS.concat(CYBER_X_ENDINGS),
 grades: CYBER_GRADES,
 aging: {
 start: 55,
@@ -16345,7 +16412,7 @@ milestones: STARSHIP_MILESTONES,
 quiet: STARSHIP_QUIET,
 twists: STARSHIP_TWISTS,
 twistChance: 0.18,
-endings: STARSHIP_ENDINGS.concat(STELLARIS_ENDINGS),
+endings: STARSHIP_ENDINGS.concat(STELLARIS_ENDINGS, STARSHIP_X_ENDINGS),
 grades: GRADES,
 aging: { start: 55, mid: 75, late: 95, riskThreshold: 28, riskChance: 0.14, riskCause: '生命维持系统', oldAgeCause: '星海长眠' },
 },
@@ -16369,7 +16436,7 @@ milestones: JIANGHU_MILESTONES,
 quiet: JIANGHU_QUIET,
 twists: JIANGHU_TWISTS,
 twistChance: 0.2,
-endings: JIANGHU_ENDINGS,
+endings: JIANGHU_ENDINGS.concat(JIANGHU_X_ENDINGS),
 grades: GRADES,
 aging: { start: 55, mid: 70, late: 85, riskThreshold: 28, riskChance: 0.15, riskCause: '旧伤', oldAgeCause: '寿终正寝' },
 },
@@ -16861,6 +16928,7 @@ ALL_ACHIEVEMENTS.push(
 { id: 'ach_rare_lucky', title: '欧皇', desc: '在同一条命里遇上稀有事件。', when: run => Boolean(run.flags.lotteryWin || run.flags.meatTruck || run.flags.spiritSurge || run.flags.dragonEgg || run.flags.demolition || run.flags.lostArk || run.flags.swordChosen) },
 { id: 'ach_choice_dense', title: '一直在做选择', desc: '一生中做出 16 次以上抉择。', when: run => Boolean((run.flags.choicesMade || 0) >= 16) }
 )
+ALL_ACHIEVEMENTS.push(...WORLD_X_ACHIEVEMENTS)
 const ACHIEVEMENT_TOTAL = ALL_ACHIEVEMENTS.length
 
 const CHOICE_NODES = {
