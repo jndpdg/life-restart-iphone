@@ -38383,6 +38383,7 @@ function attrCapFor(run) {
       const s = run.flags.sub
       if (run.worldId === 'modern') {
         if (s.pr == null) s.pr = 100
+        if (s.ap == null) s.ap = 3
       }
       if (run.worldId === 'wasteland') {
         if (s.water == null) s.water = 20
@@ -38390,6 +38391,7 @@ function attrCapFor(run) {
         if (!s.towns) s.towns = { 铁锈镇: 0, 绿洲: 0, 高架城: 0 }
       }
       if (run.worldId === 'cyber') {
+        if (s.ap == null) s.ap = 3
         if (s.chrome == null) s.chrome = 0
         if (!Array.isArray(s.portfolio)) s.portfolio = []
         if (s.humanity == null) s.humanity = 100
@@ -38470,6 +38472,9 @@ function attrCapFor(run) {
         s.humanity = clamp(100 - s.chrome * 7 - s.backfire * 3, 0, 100)
         if (s.humanity <= 30 && !run.flags.cyberPsycho) { run.flags.cyberPsycho = true; pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【赛博】你开始分不清哪句话是自己想说的。' }) }
         if (s.humanity <= 30) run.mood = clamp(run.mood - 1, 0, 100)
+      }
+      if (run.worldId === 'modern' || run.worldId === 'cyber') {
+        s.ap = 3
       }
       if (run.worldId === 'modern') {
         s.pr = clamp((s.pr == null ? 100 : s.pr) - 2, 0, 100)
@@ -38556,6 +38561,13 @@ function attrCapFor(run) {
       const s = subState(run)
       const done = key => { if (run.flags['sub_' + key]) return true; run.flags['sub_' + key] = true; return false }
 
+      if ((run.worldId === 'modern' || run.worldId === 'cyber') && s.ap > 0 && run.age % 6 === 0 && run.age >= 18 && subAllow(run, 'plan' + run.age)) {
+        return { id: 'sub_plan', title: '这一年怎么过', prompt: '手上有 3 点精力，怎么分配。', options: [
+          { id: 'sub_pl1', label: '读书进修', desc: '智力 +1，精力 −1', resolve(next) { const t2 = subState(next); t2.ap -= 1; next.attrs.int = (next.attrs.int || 0) + 1; return { tone: 'good', text: '你把晚上和周末都用来上课。' } } },
+          { id: 'sub_pl2', label: '加班赚钱', desc: '财富 +18，精力 −1', resolve(next) { const t2 = subState(next); t2.ap -= 1; next.wealth += 18; return { tone: 'normal', text: '这个月你又没休成假。' } } },
+          { id: 'sub_pl3', label: '陪陪身边的人', desc: '心境 +4，精力 −1', resolve(next) { const t2 = subState(next); t2.ap -= 1; next.mood = clamp(next.mood + 4, 0, 100); const rels = relEnsure(next); (rels || []).forEach(r => { r.aff = clamp((r.aff || 0) + 2, 0, 100) }); return { tone: 'good', text: '你推掉了两场饭局，回家吃了顿饭。' } } },
+        ] }
+      }
       if (run.worldId === 'modern') {
         const pr = s.pr
         if (pr != null && pr < 70 && subAllow(run, 'pr')) {
@@ -38713,9 +38725,15 @@ function attrCapFor(run) {
             { id: 'sub_ex2', label: '押题突击', desc: '赌，可能大赚', resolve(next) { const t2 = subState(next); t2.examReady = 'gamble'; return { tone: 'normal', text: '你只复习了自己押的几道题。' } } },
           ] }
         }
+        if (s.examReady && !s.examMocked && run.age >= 18 && subAllow(run, 'exam_mock')) {
+          return { id: 'sub_exam_mock', title: '考试 · 模拟考', prompt: '学校组织了一次模拟考。', options: [
+            { id: 'sub_exm1', label: '认真做', desc: '正式考胜率 +15%', resolve(next) { const t2 = subState(next); t2.examMocked = true; t2.mockQ = 1; return { tone: 'good', text: '模拟考暴露了你的薄弱点，你记了下来。' } } },
+            { id: 'sub_exm2', label: '随便写写', desc: '心境 +2', resolve(next) { const t2 = subState(next); t2.examMocked = true; t2.mockQ = 0; next.mood = clamp(next.mood + 2, 0, 100); return { tone: 'normal', text: '你半小时就交了卷。' } } },
+          ] }
+        }
         if (s.examReady && subAllow(run, 'exam2')) {
           const steady = s.examReady === 'steady'
-          const winChance = steady ? 0.75 : 0.45
+          const winChance = (steady ? 0.75 : 0.45) + (s.mockQ ? 0.15 : 0)
           return { id: 'sub_exam2', title: '考试 · 临场', prompt: '卷子发下来了，第一题就有点眼熟。', options: [
             { id: 'sub_ex3', label: '按部就班', desc: '正常发挥', resolve(next) { const t2 = subState(next); t2.examReady = ''; if (Math.random() < winChance) { t2.house += 12; next.attrs.int = (next.attrs.int || 0) + 1; return { tone: 'good', text: '你考得不错，成绩排在前列。' } } next.mood = clamp(next.mood - 5, 0, 100); return { tone: 'bad', text: '你考砸了，卷子收上去时手还在抖。' } } },
             { id: 'sub_ex4', label: '赌一把难题', desc: '高风险高回报', resolve(next) { const t2 = subState(next); t2.examReady = ''; if (Math.random() < winChance - 0.2) { t2.house += 25; next.attrs.int = (next.attrs.int || 0) + 2; return { tone: 'great', text: '你押中了那两道大题，一举成名。' } } next.mood = clamp(next.mood - 8, 0, 100); return { tone: 'bad', text: '你把时间全花在不会的题上。' } } },
@@ -38742,6 +38760,13 @@ function attrCapFor(run) {
       }
 
       if (run.worldId === 'cyber') {
+        if (run.age >= 60 && subAllow(run, 'reckoning')) {
+          return { id: 'sub_reckon', title: '清算', prompt: '这些年欠下的、欠你的，都在这时候找上来了。', options: [
+            { id: 'sub_rck1', label: '一次还清', desc: '财富 −120，心境 +8', resolve(next) { next.wealth = Math.max(0, next.wealth - 120); next.mood = clamp(next.mood + 8, 0, 100); return { tone: 'good', text: '你把账一笔笔结清，最后一笔划掉时手有点抖。' } } },
+            { id: 'sub_rck2', label: '避而不见', desc: '心境 −10，健康 −5', resolve(next) { next.mood = clamp(next.mood - 10, 0, 100); next.health = clamp(next.health - 5, 0, 100); return { tone: 'bad', text: '你换了号码，搬了家，梦里还是有人敲门。' } } },
+            { id: 'sub_rck3', label: '找朋友摆平', desc: '挚友好感 −12，省下钱', resolve(next) { const rels = relEnsure(next); const f = rels.find(r => r.id === 'friend'); if (f) f.aff = clamp(f.aff - 12, 0, 100); return { tone: 'normal', text: '他替你挡了一次，什么也没说。' } } },
+          ] }
+        }
         const chromeKey = 'sub_chrome_' + run.age
         if (run.age >= 24 && run.age % 12 === 0 && subAllow(run, chromeKey)) {
           const key = chromeKey
@@ -38806,6 +38831,12 @@ function attrCapFor(run) {
       }
 
       if (run.worldId === 'jianghu') {
+        if (run.age >= 60 && subAllow(run, 'reckoning_j')) {
+          return { id: 'sub_reckon_j', title: '清算', prompt: '江湖上的旧账，到这时候总有人来算。', options: [
+            { id: 'sub_rj1', label: '摆酒赔罪', desc: '财富 −80，名望 +10', resolve(next) { const t2 = subState(next); next.wealth = Math.max(0, next.wealth - 80); t2.fame = clamp(t2.fame + 10, 0, 100); return { tone: 'good', text: '你摆了三桌酒，把能请的都请来了。' } } },
+            { id: 'sub_rj2', label: '以武了断', desc: '赢了名望 +15，输了受伤', resolve(next) { const t2 = subState(next); if (Math.random() < 0.5) { t2.fame = clamp(t2.fame + 15, 0, 100); return { tone: 'good', text: '你在雪地里赢了这一场。' } } next.health = clamp(next.health - 15, 0, 100); return { tone: 'bad', text: '你输了，也老了。' } } },
+          ] }
+        }
         const hallKey = 'sub_hall_' + run.age
         if (run.age >= 24 && s.fame < 40 && subAllow(run, 'rookie')) {
           return { id: 'sub_rookie', title: '新秀赛', prompt: '只许入门十年内的人参加，你刚好赶得上。', options: [
@@ -40387,7 +40418,7 @@ function attrCapFor(run) {
     });
   }
 
-  const APP_VERSION = '1.78.0';
+  const APP_VERSION = '1.79.0';
 
   function forceReload() {
     const url = location.pathname + '?v=' + Date.now();
@@ -41274,7 +41305,7 @@ function attrCapFor(run) {
       + '<div class="hero-copy">'
       + '<p class="hero-kicker">云墨入卷 · 重开一世</p>'
       + '<h1>人生<em>重开</em></h1>'
-      + '<p class="ver-line"><span>v1.78.0 · 2026-12-03</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
+      + '<p class="ver-line"><span>v1.79.0 · 2026-12-04</span><button type="button" class="ver-link" data-action="check-update">检查更新</button></p>'
       + '<p class="sub">' + WORLDS.length + ' 个世界 · ' + TOTAL_ENDINGS + ' 个结局 · ' + ACHIEVEMENT_TOTAL + ' 个成就</p>'
       + legacyHtml
       + '</div>'
@@ -42284,6 +42315,7 @@ function aiPortraitFor(run) {
       + '<div class="grade-line"><span class="grade-badge" data-grade="' + esc(grade.grade) + '">' + esc(grade.grade) + '</span><strong>' + esc(grade.label) + '</strong><span class="grade-cause">终局：' + esc(run.cause) + '</span></div>'
       + '<div class="ending-stats">' + stats + '</div>'
       + (state.mode === 'coop' ? multiSummaryHtml() : '')
+      + ((run.flags && run.flags.sub && run.flags.sub.faction) ? '<p class="panel-note">阵营：' + esc(run.flags.sub.faction) + '。</p>' : '')
       + ((run.flags && run.flags.single) ? '<p class="panel-note">这一世你是独自走完的。</p>' : '') + ((run.flags && run.flags.partnered) ? '<p class="panel-note">你有一个一起走完的人。</p>' : '')
       + (metaEnsure().perks.title ? '<p class="panel-note">世家称号 · 第 ' + ((state.record.dynasty && state.record.dynasty.gen) || 1) + ' 代</p>' : '')
       + (state.challenge ? '<div class="challenge-card"><span class="modal-kicker">CHALLENGE RESULT</span><p>' + esc(state.challenge.n || '对手') + ' 同起点拿了 <b>' + (state.challenge.s || 0) + '</b> 分，你 <b>' + (ending.score || 0) + '</b> 分 —— ' + ((ending.score || 0) >= (state.challenge.s || 0) ? '<b>你赢了</b>' : '这次差一点') + '。</p></div>' : '')
