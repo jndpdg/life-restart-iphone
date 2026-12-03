@@ -21611,6 +21611,7 @@ function crisisChance(run) {
 const state = worldStateOf(run)
 let base = 0.09 + (run.challenge || 3) * 0.022 + (state.crisis || 0) - (run.power ? 0.04 : 0)
 if (cozyOn()) base *= 0.6
+base *= punishFactor()
 return clamp(base, 0.04, 0.46)
 }
 
@@ -24855,6 +24856,28 @@ return true
 }
 
 // ── 舒适节奏 / 极简数值 ─────────────────────────────────────────────
+function tuneSetting(key, fallback) {
+try { return window.localStorage.getItem('dsh.life-restart.tune.' + key) || fallback } catch { return fallback }
+}
+
+function setTune(key, value) {
+try { window.localStorage.setItem('dsh.life-restart.tune.' + key, value) } catch (err) {}
+}
+
+function fundFactor() { const v = tuneSetting('fund', 'normal'); return v === 'rich' ? 1.3 : v === 'poor' ? 0.7 : 1 }
+function punishFactor() { const v = tuneSetting('punish', 'normal'); return v === 'gentle' ? 0.7 : v === 'harsh' ? 1.4 : 1 }
+function infoLevel() { return tuneSetting('info', 'full') }
+
+function archetypeOf(record) {
+const rec = record || {}
+const counts = rec.worldCounts || {}
+const total = Object.keys(counts).reduce((s, k) => s + counts[k], 0)
+const variety = Object.keys(counts).length
+if (variety >= 5) return { name: '探索型', desc: '你愿意换世界玩，适合均衡设置' }
+if (total >= 20) return { name: '养成型', desc: '你在一个世界里扎根，适合舒适节奏' }
+return { name: '挑战型', desc: '你更在意难度，适合严苛设置' }
+}
+
 function cozyOn() {
 try { return window.localStorage.getItem('dsh.life-restart.cozy') === '1' } catch { return false }
 }
@@ -26615,7 +26638,8 @@ else if (state.reviewOpen) overlay = reviewHtml()
 else if (state.run && state.run.pendingScene) overlay = sceneHtml()
 else if (state.run && state.run.pendingChoice) overlay = choiceHtml()
 app.innerHTML = (entering ? html.replace('<div class="screen', '<div data-enter="1" class="screen') : html) + overlay
-document.body.classList.toggle('minimal-metrics', minimalOn())
+document.body.classList.toggle('minimal-metrics', minimalOn() || infoLevel() === 'brief')
+document.body.classList.toggle('hide-numbers', infoLevel() === 'hidden')
 document.body.classList.toggle('modal-open', Boolean((state.room && state.room.open) || state.reviewOpen || state.homePanel || state.showKits || state.showTracks || state.replay || (state.run && (state.run.pendingScene || state.run.pendingChoice))))
 updateMusicMood(state.run)
 scrollAfterRender();
@@ -26631,7 +26655,7 @@ let h = 0
 for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 9973
 const diff = 1 + (h % 10)
 const type = id.startsWith('ach_normal') ? '一次性' : id.startsWith('ax_') ? '隐藏' : id.startsWith('ach_') ? '进度型' : '收集型'
-return { diff, type }
+return { diff, type, score: diff * 10 + (type === '隐藏' ? 15 : 0) }
 }
 
 function achievementCard(item, unlocked) {
@@ -26641,7 +26665,7 @@ return '<div class="ach-card" data-kind="' + kind + '" data-unlocked="' + (unloc
 + '<span class="ach-mark">' + mark + '</span>'
 + '<span class="ach-motive">' + (['胜任', '自主', '归属'][Math.abs(item.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0)) % 3]) + '</span>'
 + '<span class="ach-motive">' + achMeta(item).type + '</span>'
-+ '<span class="ach-motive">Lv.' + achMeta(item).diff + '</span>'
++ '<span class="ach-motive">Lv.' + achMeta(item).diff + ' · ' + achMeta(item).score + '分</span>'
 + '<div><strong>' + esc(unlocked ? item.title : '未解锁') + '</strong>'
 + '<p>' + esc(unlocked ? item.desc : '再活出一点节目效果，就能看见它。') + '</p></div>'
 + '</div>';
@@ -26717,7 +26741,7 @@ list.forEach(item => { const key = groupOf(item); (grouped[key] = grouped[key] |
 if (state.achSort === 'diff') list.sort((a, b) => achMeta(a).diff - achMeta(b).diff)
 const cards = Object.keys(grouped).map(key => '<p class="ach-group">' + key + '</p>' + grouped[key].map(item => achievementCard(item, unlockedAch.has(item.id))).join('')).join('');
 return '<div class="panel-progress"><i style="width:' + achPct + '%"></i></div>'
-+ '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + '</p>'
++ '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + ' · 总分 ' + (() => { let s = 0; ALL_ACHIEVEMENTS.forEach(item => { if (unlockedAch.has(item.id)) s += achMeta(item).score }); return s })() + '</p>'
 + '<div class="ach-list' + (state.showAllAchievements ? ' scroll' : '') + '">' + cards + '</div>'
 + (state.showAllAchievements
 ? '<div class="ach-pager"><button class="btn btn-ghost btn-small" data-action="ach-prev"' + (page <= 0 ? ' disabled' : '') + '>上一页</button><span>第 ' + (page + 1) + ' / ' + pageCount + ' 页</span><button class="btn btn-ghost btn-small" data-action="ach-next"' + (page >= pageCount - 1 ? ' disabled' : '') + '>下一页</button></div>'
@@ -26760,6 +26784,16 @@ return recNote + '<div class="play-mode-switch" role="group" aria-label="游戏�
 + '<div class="play-mode-switch" role="group" aria-label="阅读体验">'
 + '<button data-action="set-cozy" data-active="' + (cozyOn() ? 'true' : 'false') + '"><b>舒适节奏</b><span>自动播放更慢，危机少一些</span></button>'
 + '<button data-action="set-minimal" data-active="' + (minimalOn() ? 'true' : 'false') + '"><b>简洁数值</b><span>只留四个关键数字，其余收进回望</span></button>'
++ '</div>'
++ '<div class="panel-note">难度细节：资源 / 惩罚 / 信息（' + esc(archetypeOf(state.record).name) + ' · ' + esc(archetypeOf(state.record).desc) + '）</div>'
++ '<div class="play-mode-switch" role="group" aria-label="资源">'
++ ['rich', 'normal', 'poor'].map(v => '<button data-action="set-tune" data-key="fund" data-value="' + v + '" data-active="' + (tuneSetting('fund', 'normal') === v ? 'true' : 'false') + '"><b>' + (v === 'rich' ? '资源充裕' : v === 'normal' ? '资源普通' : '资源稀缺') + '</b></button>').join('')
++ '</div>'
++ '<div class="play-mode-switch" role="group" aria-label="惩罚">'
++ ['gentle', 'normal', 'harsh'].map(v => '<button data-action="set-tune" data-key="punish" data-value="' + v + '" data-active="' + (tuneSetting('punish', 'normal') === v ? 'true' : 'false') + '"><b>' + (v === 'gentle' ? '惩罚温和' : v === 'normal' ? '惩罚标准' : '惩罚严厉') + '</b></button>').join('')
++ '</div>'
++ '<div class="play-mode-switch" role="group" aria-label="信息">'
++ ['full', 'brief', 'hidden'].map(v => '<button data-action="set-tune" data-key="info" data-value="' + v + '" data-active="' + (tuneSetting('info', 'full') === v ? 'true' : 'false') + '"><b>' + (v === 'full' ? '信息完整' : v === 'brief' ? '信息精简' : '信息隐藏') + '</b></button>').join('')
 + '</div>'
 + '<div class="save-actions"><button class="btn btn-ghost btn-small" data-action="reset-settings">恢复默认设置</button></div>'
 + '<div class="save-actions"><button class="btn btn-ghost btn-small" data-action="export-save">导出</button><button class="btn btn-ghost btn-small" data-action="import-save">导入</button></div>';
@@ -28251,6 +28285,9 @@ const legacy = state.legacy;
 state.run = createRun(state.draft.alloc, selectedTalents(), state.draft.worldId, nextNumber, legacy, state.draft.gender, state.storyMode);
 state.run.playMode = mode
 try {
+state.run.wealth = Math.max(0, Math.round((state.run.wealth || 0) * fundFactor()))
+} catch (err) {}
+try {
 const scale = (state.draft.custom && state.draft.custom.scale) || 'mid'
 const sub = state.run.flags && state.run.flags.sub
 if (sub) {
@@ -28469,6 +28506,7 @@ case 'close-kits': state.showKits = false; render(); break;
 case 'kit-league': state.kitLeague = target.dataset.id || 'nations'; render(); break;
 case 'pick-track': setMusicTrack(target.dataset.track); break;
 case 'set-mode': setPlayMode(target.dataset.mode); break;
+case 'set-tune': { setTune(target.dataset.key, target.dataset.value); document.body.classList.toggle('hide-numbers', infoLevel() === 'hidden'); render(); break; }
 case 'set-custom': state.draft.custom = { scale: target.dataset.scale || 'mid' }; render(); break;
 case 'set-story': setStoryMode(target.dataset.story); break;
 case 'start-setup': startSetup(); break;
