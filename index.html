@@ -21670,12 +21670,16 @@ return parts.join(' · ');
 
 function createRun(alloc, talents, worldId, number, legacy, genderArg, storyArg) {
 const world = WORLD_BY_ID[worldId] || WORLDS[0]
+const giftPool = ['math', 'lang', 'sport', 'craft', 'social', 'money', 'nerve']
+const giftShuffled = giftPool.slice().sort(() => Math.random() - 0.5)
+const hiddenGift = { good: giftShuffled.slice(0, 2), bad: giftShuffled.slice(2, 3) }
 const gender = GENDER_MAP[genderArg] ? genderArg : pick(GENDERS).key
 const aggregate = aggregateTalents(talents)
 const storyMode = storyArg === 'power' ? 'power' : 'normal'
 const power = storyMode === 'power'
 const gift = power ? pick(POWER_GIFTS) : null
 const worldState = chooseWorldState(world.id)
+
 const challenge = 1 + rnd(5)
 const objectives = []
 const objectivePool = OBJECTIVES.slice()
@@ -21962,6 +21966,7 @@ openingLog.forEach((entry, index) => { entry.id = index })
 const newRun = {
 id: 'lr-' + Date.now().toString(36) + '-' + rnd(9999),
 no: number,
+hiddenGift,
 worldId: world.id,
 gender,
 genderLabel: GENDER_MAP[gender].label,
@@ -22482,6 +22487,7 @@ run.lastYears = years
 echoFire(run)
 relTick(run)
 subTick(run)
+giftTick(run)
 moodStateTick(run)
 relOffscreenTick(run)
 run.causeThisYear = null
@@ -23361,7 +23367,7 @@ const ms = msEnsure(run)
 const primary = msSchoolAt(ms, 'primary')
 const middle = msSchoolAt(ms, 'middle')
 // 文化成绩：以智商为主，学校评分只做小幅加成
-const base = 20 + (run.attrs.int || 0) * 3.5 + (ms.edu || 0) * 0.15
+const base = 20 + (run.attrs.int || 0) * 3.5 + (ms.edu || 0) * 0.15 + giftMod(run, 'math') * 8 + giftMod(run, 'lang') * 5
 const bonus = ((primary ? primary.score : 60) - 60) * 0.06 + ((middle ? middle.score : 60) - 60) * 0.1
 return clamp(Math.round(base + bonus + (run.luck || 0) * 2), 0, 100)
 }
@@ -23370,7 +23376,7 @@ function msPeScore(run) {
 const ms = msEnsure(run)
 if (ms.peDone) return ms.pe
 // 体育成绩：以体质为主
-return clamp(Math.round((run.attrs.body || 0) * 4.4 + (run.luck || 0) * 1.5 + (Math.random() * 8 - 4)), 0, 100)
+return clamp(Math.round((run.attrs.body || 0) * 4.4 + (run.luck || 0) * 1.5 + giftMod(run, 'sport') * 12 + (Math.random() * 8 - 4)), 0, 100)
 }
 
 function msProjectZhongkao(run) {
@@ -23383,7 +23389,7 @@ function msGaokaoScore(run) {
 const ms = msEnsure(run)
 const high = msSchoolAt(ms, 'high')
 // 文化成绩由智商主导：智力 10 → 约 310 分，智力 30 → 约 570 分
-const base = 180 + (run.attrs.int || 0) * 16 + (ms.edu || 0) * 0.6 + ((high ? high.score : 60) - 60) * 1.2 + (run.luck || 0) * 6
+const base = 180 + (run.attrs.int || 0) * 16 + (ms.edu || 0) * 0.6 + giftMod(run, 'math') * 40 + giftMod(run, 'lang') * 20 + ((high ? high.score : 60) - 60) * 1.2 + (run.luck || 0) * 6
 return clamp(Math.round(base + (Math.random() * 60 - 30)), 180, 750)
 }
 
@@ -23460,7 +23466,7 @@ const job = JOBS.find(item => item.id === ms.job)
 if (job && age >= 22 && age < 62) {
 const seniority = Math.min(1.6, 1 + Math.max(0, age - 22) * 0.012)
 const gradBoost = 1 + Math.min(0.5, Math.max(0, (run.age - (ms.gradAge || run.age)) * 0.02))
-const income = Math.round(msSalaryOf(job) * seniority * 0.9 * eraIncomeMul(run) * gradBoost)
+const income = Math.round(msSalaryOf(job) * seniority * 0.9 * eraIncomeMul(run) * gradBoost * (1 + giftMod(run, 'money') * 0.15 + giftMod(run, 'craft') * 0.1))
 run.wealth = Math.max(-50, run.wealth + income)
 if (run.wealth > run.peakWealth) { run.peakWealth = run.wealth; run.peakWealthAge = age }
 if (job.health && age % 3 === 0) run.health = clamp(run.health + Math.round(job.health / 3), 0, 100)
@@ -24413,6 +24419,61 @@ return null
 
 // BEGIN REL_CHAIN_LAYER
 // ── v1.64.0：关系网络 + 事件链（引擎段，不依赖 UI 的 state） ──────────
+const PARTNER_NAME_POOL = { male: ['阿哲', '老周', '阿凯', '许明', '大刘'], female: ['阿岚', '小雨', '晓雯', '阿雅', '阿宁'] }
+
+function partnerGenderFor(run) {
+const ori = (run.flags && run.flags.orientation) || '异性'
+const me = run.gender || 'male'
+if (ori === '同性') return me
+if (ori === '异性') return me === 'male' ? 'female' : 'male'
+return Math.random() < 0.5 ? 'male' : 'female'
+}
+
+function partnerNameFor(gender) {
+const pool = PARTNER_NAME_POOL[gender] || PARTNER_NAME_POOL.female
+return pool[Math.floor(Math.random() * pool.length)]
+}
+
+const GIFT_DOMAINS = [
+{ id: 'math', name: '数理' },
+{ id: 'lang', name: '语言' },
+{ id: 'sport', name: '运动' },
+{ id: 'craft', name: '手艺' },
+{ id: 'social', name: '交际' },
+{ id: 'money', name: '经商' },
+{ id: 'nerve', name: '胆识' },
+]
+
+function giftMod(run, domain) {
+const g = run && run.hiddenGift
+if (!g) return 0
+if ((g.good || []).includes(domain)) return 1
+if ((g.bad || []).includes(domain)) return -1
+return 0
+}
+
+function giftName(domain) {
+const item = GIFT_DOMAINS.find(d => d.id === domain)
+return item ? item.name : domain
+}
+
+function giftTick(run) {
+if (!run || !run.hiddenGift) return
+const g = run.hiddenGift
+if (run.age === 10 && !run.flags.giftShownGood && g.good && g.good[0]) {
+run.flags.giftShownGood = true
+pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【天赋】你发现自己对' + giftName(g.good[0]) + '特别上手，别人要学三遍，你一遍就会。' })
+}
+if (run.age === 18 && !run.flags.giftShownBad && g.bad && g.bad[0]) {
+run.flags.giftShownBad = true
+pushEntry(run, { kind: 'event', age: run.age, tone: 'bad', text: '【天赋】有些东西你就是学不会——' + giftName(g.bad[0]) + '这件事，你认了。' })
+}
+if (run.age === 30 && !run.flags.giftShownGood2 && g.good && g.good[1]) {
+run.flags.giftShownGood2 = true
+pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '【天赋】这些年在' + giftName(g.good[1]) + '上，你终于确定自己天生吃这碗饭。' })
+}
+}
+
 function relEnsure(run) {
 if (!run.flags.rels) {
 run.flags.rels = [
@@ -24438,11 +24499,11 @@ run.flags._chains.push({ id, stage: 0, at: run.age + 5 + Math.floor(Math.random(
 }
 const rels = relEnsure(run)
 rels.forEach(rel => {
-const drift = Math.round((Math.random() * 5) - 2) + (run.mood > 70 ? 1 : 0) - (run.mood < 30 ? 1 : 0)
+const drift = Math.round((Math.random() * 5) - 2) + (run.mood > 70 ? 1 : 0) - (run.mood < 30 ? 1 : 0) + giftMod(run, 'social')
 rel.aff = clamp((rel.aff || 50) + drift, 0, 100)
 })
-if (run.age === 12 && !rels.find(r => r.id === 'friend')) rels.push({ id: 'friend', name: '阿岚', role: '挚友', aff: 55 })
-if (run.age === 25 && !rels.find(r => r.id === 'partner')) rels.push({ id: 'partner', name: '伴侣', role: '家人', aff: 60 })
+if (run.age === 12 && !rels.find(r => r.id === 'friend')) { const fg = partnerGenderFor(run); rels.push({ id: 'friend', name: partnerNameFor(fg), gender: fg, role: '挚友', aff: 55 }) }
+if (run.age === 25 && !rels.find(r => r.id === 'partner')) { const pg = partnerGenderFor(run); const nm = partnerNameFor(pg); rels.push({ id: 'partner', name: nm, gender: pg, role: '伴侣', aff: 60 }); pushEntry(run, { kind: 'event', age: run.age, tone: 'good', text: '你遇到了' + nm + '，后来你们在一起了。' }) }
 if ((run.flags.children || 0) > 0 && !rels.find(r => r.id === 'child')) {
 rels.push({ id: 'child', name: run.flags.heirName || '孩子', role: '孩子', aff: 70 })
 }
