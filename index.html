@@ -23514,6 +23514,15 @@ return msChoice('ms_primary', '小学：选哪一所', '报名表交上去之前
 if (age >= 11 && age < 17 && !msSchoolAt(ms, 'middle')) {
 return msChoice('ms_middle', '初中：学区还是择校', '小学的成绩单出来了，附近的初中和市里的实验中学都能去，后者要交钱。', msSchoolOptions(run, 'middle'))
 }
+if (run.age >= 12 && !run.flags.riasecQuiz && run.flags.ms && run.worldId === 'modern') {
+run.flags.riasecQuiz = true
+run.flags.riasecBias = {}
+return { id: 'ms_riasec', title: '你更喜欢哪一种', prompt: '老师让你选一个课后小组，凭第一感觉选。', options: [
+{ id: 'riq_hand', label: '动手拆装', desc: '偏现实型', resolve(next) { const b = next.flags.riasecBias || {}; b.R = (b.R || 0) + 10; b.C = (b.C || 0) + 4; next.flags.riasecBias = b; return { tone: 'normal', text: '你把一台旧收音机拆了又装回去。' } } },
+{ id: 'riq_think', label: '看书推演', desc: '偏研究型', resolve(next) { const b = next.flags.riasecBias || {}; b.I = (b.I || 0) + 10; b.A = (b.A || 0) + 4; next.flags.riasecBias = b; return { tone: 'normal', text: '你在草稿纸上推了一下午的公式。' } } },
+{ id: 'riq_people', label: '组织活动', desc: '偏社会型', resolve(next) { const b = next.flags.riasecBias || {}; b.S = (b.S || 0) + 10; b.E = (b.E || 0) + 4; next.flags.riasecBias = b; return { tone: 'normal', text: '你把班里的活动安排得井井有条。' } } },
+] }
+}
 if (run.flags.orientation === '同性' && run.age >= 24 && !run.flags.orientEvent && run.flags.ms) {
 run.flags.orientEvent = true
 return { id: 'ms_orient_family', title: '家里知道了', prompt: '你把伴侣带回家。饭桌上，父亲一直没说话。', options: [
@@ -23650,7 +23659,7 @@ if (pool.length) {
 const picked = pool.slice(0, 6)
 const options = picked.map(job => ({
 id: 'job_' + job.id,
-label: job.name,
+label: job.name + (riasecOfJob(job.name) && riasecTop(run)[0] === riasecOfJob(job.name) ? '（导师推荐）' : ''),
 desc: '年薪 ' + job.salary[0] + '–' + job.salary[1] + ' 万 · ' + (job.health < 0 ? '辛苦' : '轻松'),
 resolve(next) {
 const m = msEnsure(next)
@@ -24454,6 +24463,8 @@ E: (a.int || 0) * 3 + (a.body || 0) * 2,
 C: (a.family || 0) * 3 + (a.int || 0) * 2,
 }
 Object.keys(p).forEach(k => { if (giftMod(run, k === 'I' ? 'math' : k === 'A' ? 'lang' : k === 'S' ? 'social' : k === 'E' ? 'money' : k === 'R' ? 'sport' : 'craft') > 0) p[k] += 8 })
+const bias = (run && run.flags && run.flags.riasecBias) || {}
+Object.keys(bias).forEach(k => { if (p[k] != null) p[k] += bias[k] })
 return p
 }
 
@@ -25923,6 +25934,20 @@ if (!rows.length) return '<p class="panel-note">这个世界的专属状态还�
 return rows.map(row => '<div class="review-row"><div class="review-age">' + esc(String(row[0])) + '</div><div class="review-body"><p><b>' + esc(String(row[1])) + '</b></p></div></div>').join('')
 }
 
+function musicRoomHtml() {
+const current = MUSIC_TRACKS[state.track] || MUSIC_TRACKS.rain
+const rows = (typeof MUSIC_TRACK_ORDER !== 'undefined' ? MUSIC_TRACK_ORDER : []).map(id => {
+const track = MUSIC_TRACKS[id]
+if (!track) return ''
+const active = state.track === id
+return '<div class="review-row"><div class="review-age">' + esc(track.glyph || '♪') + '</div>'
++ '<div class="review-body"><p><b>' + esc(track.name) + '</b>' + (active ? ' · 正在播放' : '') + '</p>'
++ '<p class="panel-note">' + esc(track.sub || '') + ' · ' + esc(track.desc || '') + '</p>'
++ '<p class="panel-note"><button class="btn btn-ghost btn-small" data-action="pick-track" data-track="' + id + '">播放</button></p></div></div>'
+}).join('')
+return '<p class="panel-note">当前：' + esc(current.name) + '。共 ' + (MUSIC_TRACK_ORDER || []).length + ' 首。</p>' + rows
+}
+
 function friendsHtml() {
 return '<p class="panel-note">和朋友一起玩，有三种方式，都不用服务器。</p>'
 + '<div class="review-row"><div class="review-age">接力</div><div class="review-body"><p><b>2–4 人轮流决定同一个人生</b></p>'
@@ -26571,6 +26596,7 @@ const kind = COMEDY_IDS.has(item.id) ? 'comedy' : item.id.indexOf('chaos_') === 
 const mark = unlocked ? (kind === 'comedy' ? '✦' : kind === 'chaos' ? '✧' : '◆') : '？';
 return '<div class="ach-card" data-kind="' + kind + '" data-unlocked="' + (unlocked ? 'true' : 'false') + '">'
 + '<span class="ach-mark">' + mark + '</span>'
++ '<span class="ach-motive">' + (['胜任', '自主', '归属'][Math.abs(item.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0)) % 3]) + '</span>'
 + '<div><strong>' + esc(unlocked ? item.title : '未解锁') + '</strong>'
 + '<p>' + esc(unlocked ? item.desc : '再活出一点节目效果，就能看见它。') + '</p></div>'
 + '</div>';
@@ -26613,7 +26639,15 @@ return '<p class="ending-sub">' + (toneLabel[tone] || '其它') + '</p><div clas
 const mine = list.filter(ending => unlocked.has(ending.id)).length;
 return '<p class="ending-world">' + esc(world.name) + ' · ' + mine + ' / ' + list.length + '</p>' + chips;
 }).join('');
-return '<p class="panel-note">已收集 ' + got + ' / ' + total + ' 个结局。灰色的是还没走到的路。</p>' + blocks;
+const sortBtn = '<div class="gallery-sort"><button class="btn btn-ghost btn-small" data-action="gallery-sort">' + (state.gallerySort === 'order' ? '按情绪分组' : '按解锁顺序') + '</button></div>'
+if (state.gallerySort === 'order') {
+const ordered = (Array.isArray(bucket.unlocked) ? bucket.unlocked : []).map((id, index) => {
+const found = WORLDS.map(w => (w.endings || []).find(e => e.id === id)).find(Boolean)
+return found ? '<div class="review-row"><div class="review-age">' + (index + 1) + '</div><div class="review-body"><p><b>' + esc(found.title) + '</b></p><p class="panel-note">' + esc(found.description || '') + '</p></div></div>' : ''
+}).join('')
+return '<p class="panel-note">已收集 ' + got + ' / ' + total + ' 个结局 · 按解锁顺序</p>' + sortBtn + (ordered || '<p class="panel-note">还没有解锁任何结局。</p>')
+}
+return '<p class="panel-note">已收集 ' + got + ' / ' + total + ' 个结局。灰色的是还没走到的路。</p>' + sortBtn + blocks;
 }
 
 function achievementsPanelHtml(bucket) {
@@ -26682,8 +26716,8 @@ function homePanelHtml() {
 const panel = state.homePanel;
 if (!panel) return '';
 const bucket = modeRecord(state.record, state.playMode);
-const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机', world: '这一世的世界' };
-const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS', world: 'WORLD' };
+const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机', world: '这一世的世界', music: '音乐室' };
+const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS', world: 'WORLD', music: 'MUSIC' };
 let body = '';
 if (panel === 'ach') body = achievementsPanelHtml(bucket);
 else if (panel === 'endings') body = endingGalleryHtml(bucket);
@@ -26695,6 +26729,7 @@ else if (panel === 'meta') body = metaHtml();
 else if (panel === 'rels') body = relsHtml();
 else if (panel === 'friends') body = friendsHtml();
 else if (panel === 'world') body = worldSubHtml();
+else if (panel === 'music') body = musicRoomHtml();
 return '<div class="modal home-modal" role="dialog" aria-modal="true" aria-label="' + titles[panel] + '">'
 + '<section class="home-sheet">'
 + '<div class="home-sheet-head"><div><span class="modal-kicker">' + kicks[panel] + '</span><h2>' + titles[panel] + '</h2></div>'
@@ -26717,6 +26752,7 @@ const items = [
 ['rank', '本机排行榜', (state.record.leaderboard && state.record.leaderboard.length ? '最高 ' + state.record.leaderboard[0].score + ' 分' : '还没有')],
 ['meta', '传承', (state.record.meta ? state.record.meta.points + ' 点' : '0 点')],
 ['rels', '关系', '这一世的人际'],
+['music', '音乐室', MUSIC_TRACKS[state.track] ? MUSIC_TRACKS[state.track].name : '背景曲'],
 ['world', '世界状态', '资源 / 门派 / 声望'],
 ['save', '设置与存档', state.playMode === 'text' ? '纯文本' : '互动'],
 ];
@@ -28390,6 +28426,7 @@ case 'open-dynasty': state.homePanel = 'dynasty'; render(); break;
 case 'set-cozy': try { window.localStorage.setItem('dsh.life-restart.cozy', cozyOn() ? '0' : '1') } catch {} render(); break;
 case 'set-minimal': try { window.localStorage.setItem('dsh.life-restart.minimal', minimalOn() ? '0' : '1') } catch {} render(); break;
 case 'copy-card': copyFamilyCard(); break;
+case 'gallery-sort': state.gallerySort = state.gallerySort === 'order' ? 'tone' : 'order'; render(); break;
 case 'open-room': { const r = roomState(); r.open = true; r.unread = 0; if (!r.connected) roomJoinLocal(); render(); break; }
 case 'close-room': { const r = roomState(); r.open = false; render(); break; }
 case 'room-local': roomJoinLocal(); render(); break;
