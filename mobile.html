@@ -24868,6 +24868,39 @@ function fundFactor() { const v = tuneSetting('fund', 'normal'); return v === 'r
 function punishFactor() { const v = tuneSetting('punish', 'normal'); return v === 'gentle' ? 0.7 : v === 'harsh' ? 1.4 : 1 }
 function infoLevel() { return tuneSetting('info', 'full') }
 
+function handicapFactor() {
+let f = 1
+if (infoLevel() === 'hidden') f += 0.2
+else if (infoLevel() === 'brief') f += 0.1
+if (tuneSetting('punish', 'normal') === 'harsh') f += 0.2
+if (tuneSetting('fund', 'normal') === 'poor') f += 0.15
+try { if (window.localStorage.getItem(STORY_MODE_KEY) !== 'power') f += 0.1 } catch (err) {}
+return Math.round(f * 100) / 100
+}
+
+function achScoreOf(item) {
+const id = String((item && item.id) || '')
+let h = 0
+for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 9973
+const diff = 1 + (h % 10)
+const type = id.startsWith('ach_normal') ? '一次性' : id.startsWith('ax_') ? '隐藏' : id.startsWith('ach_') ? '进度型' : '收集型'
+const rarityRoll = h % 100
+const rarity = rarityRoll < 55 ? '常见' : rarityRoll < 82 ? '少见' : rarityRoll < 95 ? '稀有' : '传说'
+const rarityMul = rarity === '常见' ? 1 : rarity === '少见' ? 1.3 : rarity === '稀有' ? 1.7 : 2.2
+const score = Math.round(diff * 10 * rarityMul) + (type === '隐藏' ? 15 : 0)
+return { diff, type, rarity, score }
+}
+
+function achievementScoreTotal(record) {
+const rec = record || {}
+const unlocked = new Set()
+const modes = rec.modes || {}
+Object.keys(modes).forEach(mode => { (modes[mode].unlockedAchievements || []).forEach(id => unlocked.add(id)) })
+let sum = 0
+ALL_ACHIEVEMENTS.forEach(item => { if (unlocked.has(item.id)) sum += achScoreOf(item).score })
+return Math.round(sum * handicapFactor())
+}
+
 function archetypeOf(record) {
 const rec = record || {}
 const counts = rec.worldCounts || {}
@@ -26018,6 +26051,21 @@ return '<p class="panel-note">和朋友一起玩，有三种方式，都不用�
 + '<button class="btn btn-ghost btn-small" data-action="open-room">打开房间</button></p></div></div>'
 }
 
+function profileHtml() {
+const record = state.record || {}
+const score = achievementScoreTotal(record)
+const dynasty = (record.dynasty && record.dynasty.members) ? record.dynasty.members.length : 0
+const modes = record.modes || {}
+let endings = 0
+Object.keys(modes).forEach(mode => { endings += (modes[mode].unlocked || []).length })
+const best = record.leaderboard && record.leaderboard[0] ? record.leaderboard[0].score : 0
+return '<p class="panel-note">档案分 = 成就总分 × 难度补偿（×' + handicapFactor() + '）</p>'
++ '<div class="review-row"><div class="review-age">成就</div><div class="review-body"><p><b>' + score + ' 分</b></p></div></div>'
++ '<div class="review-row"><div class="review-age">家族</div><div class="review-body"><p><b>第 ' + (dynasty || 1) + ' 代</b> · ' + dynasty + ' 人</p></div></div>'
++ '<div class="review-row"><div class="review-age">结局</div><div class="review-body"><p><b>' + endings + ' 个</b>（静态共 ' + TOTAL_ENDINGS + '）</p></div></div>'
++ '<div class="review-row"><div class="review-age">最高分</div><div class="review-body"><p><b>' + best + ' 分</b></p></div></div>'
+}
+
 function leaderboardHtml() {
 const list = Array.isArray(state.record.leaderboard) ? state.record.leaderboard : []
 if (!list.length) return '<p class="panel-note">还没有成绩。走完一生就会进榜。</p>'
@@ -26566,7 +26614,7 @@ return state.record.meta
 
 function metaEarn(run) {
 const meta = metaEnsure()
-const pts = Math.min(5, 1 + Math.floor((run.ending ? run.ending.score : 0) / 60))
+const pts = Math.min(8, Math.round((1 + Math.floor((run.ending ? run.ending.score : 0) / 60)) * handicapFactor()))
 meta.points += pts
 return pts
 }
@@ -26650,12 +26698,7 @@ return WORLDS.map(world => '<span class="world-pill" data-world="' + world.id + 
 }
 
 function achMeta(item) {
-const id = String(item.id || '')
-let h = 0
-for (let i = 0; i < id.length; i += 1) h = (h * 31 + id.charCodeAt(i)) % 9973
-const diff = 1 + (h % 10)
-const type = id.startsWith('ach_normal') ? '一次性' : id.startsWith('ax_') ? '隐藏' : id.startsWith('ach_') ? '进度型' : '收集型'
-return { diff, type, score: diff * 10 + (type === '隐藏' ? 15 : 0) }
+return achScoreOf(item)
 }
 
 function achievementCard(item, unlocked) {
@@ -26665,7 +26708,7 @@ return '<div class="ach-card" data-kind="' + kind + '" data-unlocked="' + (unloc
 + '<span class="ach-mark">' + mark + '</span>'
 + '<span class="ach-motive">' + (['胜任', '自主', '归属'][Math.abs(item.id.split('').reduce((s, c) => s + c.charCodeAt(0), 0)) % 3]) + '</span>'
 + '<span class="ach-motive">' + achMeta(item).type + '</span>'
-+ '<span class="ach-motive">Lv.' + achMeta(item).diff + ' · ' + achMeta(item).score + '分</span>'
++ '<span class="ach-motive">' + achMeta(item).rarity + ' · ' + achMeta(item).score + '分</span>'
 + '<div><strong>' + esc(unlocked ? item.title : '未解锁') + '</strong>'
 + '<p>' + esc(unlocked ? item.desc : '再活出一点节目效果，就能看见它。') + '</p></div>'
 + '</div>';
@@ -26741,7 +26784,7 @@ list.forEach(item => { const key = groupOf(item); (grouped[key] = grouped[key] |
 if (state.achSort === 'diff') list.sort((a, b) => achMeta(a).diff - achMeta(b).diff)
 const cards = Object.keys(grouped).map(key => '<p class="ach-group">' + key + '</p>' + grouped[key].map(item => achievementCard(item, unlockedAch.has(item.id))).join('')).join('');
 return '<div class="panel-progress"><i style="width:' + achPct + '%"></i></div>'
-+ '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + ' · 总分 ' + (() => { let s = 0; ALL_ACHIEVEMENTS.forEach(item => { if (unlockedAch.has(item.id)) s += achMeta(item).score }); return s })() + '</p>'
++ '<p class="panel-note">' + achCount + ' / ' + ACHIEVEMENT_TOTAL + ' · 总分 ' + (() => { let s = 0; ALL_ACHIEVEMENTS.forEach(item => { if (unlockedAch.has(item.id)) s += achMeta(item).score }); return s })() + '（难度补偿 ×' + handicapFactor() + '）</p>'
 + '<div class="ach-list' + (state.showAllAchievements ? ' scroll' : '') + '">' + cards + '</div>'
 + (state.showAllAchievements
 ? '<div class="ach-pager"><button class="btn btn-ghost btn-small" data-action="ach-prev"' + (page <= 0 ? ' disabled' : '') + '>上一页</button><span>第 ' + (page + 1) + ' / ' + pageCount + ' 页</span><button class="btn btn-ghost btn-small" data-action="ach-next"' + (page >= pageCount - 1 ? ' disabled' : '') + '>下一页</button></div>'
@@ -26803,8 +26846,8 @@ function homePanelHtml() {
 const panel = state.homePanel;
 if (!panel) return '';
 const bucket = modeRecord(state.record, state.playMode);
-const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机', world: '这一世的世界', music: '音乐室' };
-const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS', world: 'WORLD', music: 'MUSIC' };
+const titles = { ach: '成就收藏', endings: '结局图鉴', replay: '上一世回放', save: '设置与存档', dynasty: '家族编年史', rank: '本机排行榜', meta: '传承', rels: '关系', friends: '好友联机', world: '这一世的世界', music: '音乐室', profile: '玩家档案' };
+const kicks = { ach: 'ACHIEVEMENTS', endings: 'ENDINGS', replay: 'LAST LIFE', save: 'SAVE & SETTINGS', dynasty: 'DYNASTY', rank: 'RANKING', meta: 'LEGACY', rels: 'RELATIONS', friends: 'FRIENDS', world: 'WORLD', music: 'MUSIC', profile: 'PROFILE' };
 let body = '';
 if (panel === 'ach') body = achievementsPanelHtml(bucket);
 else if (panel === 'endings') body = endingGalleryHtml(bucket);
@@ -26817,6 +26860,7 @@ else if (panel === 'rels') body = relsHtml();
 else if (panel === 'friends') body = friendsHtml();
 else if (panel === 'world') body = worldSubHtml();
 else if (panel === 'music') body = musicRoomHtml();
+else if (panel === 'profile') body = profileHtml();
 return '<div class="modal home-modal" role="dialog" aria-modal="true" aria-label="' + titles[panel] + '">'
 + '<section class="home-sheet">'
 + '<div class="home-sheet-head"><div><span class="modal-kicker">' + kicks[panel] + '</span><h2>' + titles[panel] + '</h2></div>'
@@ -26840,6 +26884,7 @@ const items = [
 ['meta', '传承', (state.record.meta ? state.record.meta.points + ' 点' : '0 点')],
 ['rels', '关系', '这一世的人际'],
 ['music', '音乐室', MUSIC_TRACKS[state.track] ? MUSIC_TRACKS[state.track].name : '背景曲'],
+['profile', '玩家档案', achievementScoreTotal(state.record) + ' 分'],
 ['world', '世界状态', '资源 / 门派 / 声望'],
 ['save', '设置与存档', state.playMode === 'text' ? '纯文本' : '互动'],
 ];
