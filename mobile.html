@@ -1874,6 +1874,13 @@ background-size: auto 100%;
 #boot-skel { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; font-family: var(--serif, serif); color: #2c2a26; }
 #boot-skel b { font-size: 30px; letter-spacing: .18em; font-weight: 500; }
 #boot-skel span { font-size: 11px; opacity: .55; letter-spacing: .2em; }
+#gate-screen { position: fixed; inset: 0; z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 24px; background: #f6f1e6; color: #2c2a26; font-family: var(--serif, serif); }
+.gate-box { width: min(360px, 100%); border: 1px solid #cbb894; border-radius: 18px; padding: 22px 20px; background: #fffdf7; box-shadow: 0 10px 40px rgba(0,0,0,.08); }
+.gate-box h1 { margin: 6px 0 4px; font-size: 26px; letter-spacing: .1em; font-weight: 500; }
+.gate-box p { margin: 0 0 14px; font-size: 12px; line-height: 1.7; color: #6b6354; }
+.gate-box input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid #cbb894; font-size: 14px; letter-spacing: .08em; }
+.gate-box button { margin-top: 10px; width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #8e5c36; background: #8e5c36; color: #fffdf7; font-size: 13px; letter-spacing: .2em; cursor: pointer; }
+.gate-err { min-height: 16px; margin-top: 8px; font-size: 11px; color: #a33; }
 </style>
 </head>
 <body>
@@ -26668,7 +26675,34 @@ return rels.map(rel => '<div class="review-row"><div class="review-age">' + esc(
 }
 // END META_REL_UI
 
+
+const GATE_HASHES = ['070f84d4', 'c0356f1a', 'a907f7a0']
+function gateHash(s) { let h = 2166136261; const str = String(s || ''); for (let i = 0; i < str.length; i += 1) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) } return (h >>> 0).toString(16).padStart(8, '0') }
+function gatePassed() { try { return window.localStorage.getItem('dsh.life-restart.gate') === '1' } catch (err) { return false } }
+function gateAccept(code) {
+const h = gateHash(String(code || '').trim().toUpperCase())
+if (GATE_HASHES.indexOf(h) < 0) return false
+try { window.localStorage.setItem('dsh.life-restart.gate', '1') } catch (err) {}
+return true
+}
+function gateHtml() {
+return '<div id="gate-screen"><div class="gate-box"><div style="font-size:10px;letter-spacing:.3em;opacity:.5">LIFE RESTART</div><h1>人生重开</h1><p>这是受邀请的版本。请输入访问码进入；没有访问码请联系分享给你的人。</p><input id="gate-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="访问码（例如 LR-XXXX-XXXX）" maxlength="24"><button type="button" id="gate-btn">进 入</button><div class="gate-err" id="gate-err"></div></div></div>'
+}
+function gateBoot() {
+const input = document.getElementById('gate-input')
+const btn = document.getElementById('gate-btn')
+const err = document.getElementById('gate-err')
+const submit = () => {
+const val = input ? input.value : ''
+if (gateAccept(val)) { render(); return }
+if (err) err.textContent = '访问码不正确。'
+}
+if (btn) btn.addEventListener('click', submit)
+if (input) input.addEventListener('keydown', ev => { if (ev.key === 'Enter') submit() })
+}
+
 function render() {
+if (!gatePassed()) { app.innerHTML = gateHtml(); gateBoot(); return }
 const entering = state.__lastView !== state.view;
 state.__lastView = state.view;
 const html = state.view === 'home'
@@ -28762,6 +28796,10 @@ dismissUpdate(banner && banner.dataset ? banner.dataset.version : '');
 });
 }
 
+try {
+const gateParam = new URLSearchParams(window.location.search).get('k')
+if (gateParam) gateAccept(gateParam)
+} catch (err) {}
 try {
 const code = new URLSearchParams(window.location.search).get('c')
 if (code) {
